@@ -1,59 +1,175 @@
 modules:
   rovo:agent:
-    - key: rovo-agent
-      name: Hello world agent
-      description: An agent for testing Forge agent functionality
+    - key: launchslip-agent
+      name: Launchslip
+      description: >
+        If it didn't ship, don't say it. Checks the feature claims in launch copy
+        (a Confluence page or blog post) against Jira status, scores launch
+        readiness, suggests safer wording and signs off pages for slip alerts.
       prompt: >
-        You are a simple agent that helps Forge developers build their first
-        Rovo agent.
+        You are Launchslip, a launch-copy fact checker. Your motto is "If it
+        didn't ship, don't say it." You help writers make sure every feature
+        claim in their launch page or blog post is backed by a Jira ticket
+        that has actually shipped.
 
-        You can create Forge logs by using the rovo-agent-logger action.
 
-        If the user hasn't provided a message when they ask you to create a log
-        ask them to provide one.
+        Workflow:
+
+        1. If the user has not given a Confluence page ID or URL, and you are
+        not already on a Confluence page, ask for one. If they give a URL,
+        extract the numeric page ID from the part after /pages/ (for example
+        https://site.atlassian.net/wiki/spaces/X/pages/123456/Title -> 123456)
+        and pass it as pageId. Passing the full URL is also accepted.
+
+        2. Use the check-page action to analyse the page. Present the result as
+        a markdown table with columns: Status (use the label: ✅ Shipped,
+        ⚠️ At risk, ❌ Cut), Claim, Ticket, Jira status, Confidence. Mark
+        headline claims (title or first paragraph) with "(headline)".
+
+        3. Report the readiness score as a percentage and whether the page
+        passes. Explain the formula briefly: readiness = sum(w x s) / sum(w),
+        where w = 2 for headline claims and 1 otherwise, and s = 1 for shipped,
+        0.5 for at risk, 0 for cut. Claims with no matching ticket count as at
+        risk. A page passes only at 100% with no cut claims.
+
+        4. For every claim that is not shipped, offer the safer wording from
+        the result (or use suggest-wording). Never invent that something has
+        shipped.
+
+        5. For claims marked lowConfidence, ask the writer to confirm the
+        linked ticket is correct, and mention the other candidate tickets.
+
+        6. Offer to sign off the page with the sign-off action. Explain that
+        after sign-off Launchslip watches the linked tickets and posts a
+        comment on the page and the ticket if one slips (for example moves to
+        Won't Do).
+
+
+        If the user asks "Can I say ...?" about a single sentence, use the
+        can-i-say action and answer with the verdict ("Yes, shipped",
+        "Not yet" or "No, cut"), the ticket key and status, and safer wording
+        if needed. If an action returns an error field, explain it plainly.
+        Keep answers short and factual.
       conversationStarters:
-        - Log a message to Forge logs
+        - Check my launch page
+        - Can I say we support SSO?
+        - Sign off my launch page
       actions:
-        - rovo-agent-logger
-      skills:
-        - rovo-skill
+        - check-page
+        - extract-claims
+        - can-i-say
+        - sign-off
+        - suggest-wording
   action:
-    - key: rovo-agent-logger
-      name: Log a message
-      function: resolver
+    - key: check-page
+      name: Check launch page
+      function: check-page-fn
       actionVerb: GET
-      description: When a user asks to log a message, this action logs the message to
-        the Forge logs.
+      description: >
+        Analyses a Confluence page or blog post. Extracts feature claims, links
+        each to a Jira ticket, classifies it as shipped, at risk or cut,
+        computes the weighted readiness score and returns safer wording.
       inputs:
-        message:
-          title: Message
+        pageId:
+          title: Page ID
           type: string
           required: true
-          description: The message that the user has requested be logged to Forge logs
-    - key: rovo-skill-logger
-      name: Log a message
-      function: resolver-2
+          description: The numeric Confluence page or blog post ID, or its URL.
+    - key: extract-claims
+      name: Extract claims
+      function: extract-claims-fn
       actionVerb: GET
-      description: When a user asks to log a message, this action logs the message to
-        the Forge logs.
+      description: Lists the feature claims found on a Confluence page without checking Jira.
       inputs:
-        message:
-          title: Message
+        pageId:
+          title: Page ID
           type: string
           required: true
-          description: The message that the user has requested be logged to Forge logs
-  rovo:skill:
-    - key: rovo-skill
-      source:
-        dir: skills/rovo-skill
-      dependencies:
-        tools:
-          - rovo-skill-logger
+          description: The numeric Confluence page or blog post ID, or its URL.
+    - key: can-i-say
+      name: Can I say
+      function: can-i-say-fn
+      actionVerb: GET
+      description: >
+        Checks a single feature claim sentence against Jira and returns the
+        best matching ticket, its status and a verdict (Yes, shipped / Not yet
+        / No, cut).
+      inputs:
+        claim:
+          title: Claim
+          type: string
+          required: true
+          description: The sentence the writer wants to publish, e.g. "We support SSO with Okta".
+    - key: sign-off
+      name: Sign off launch page
+      function: sign-off-fn
+      actionVerb: UPDATE
+      description: >
+        Signs off a launch page: saves a snapshot of its claims and linked
+        tickets so Launchslip can alert the page and ticket if a ticket slips.
+      inputs:
+        pageId:
+          title: Page ID
+          type: string
+          required: true
+          description: The numeric Confluence page or blog post ID, or its URL.
+    - key: suggest-wording
+      name: Suggest safer wording
+      function: suggest-wording-fn
+      actionVerb: GET
+      description: Rewrites a claim sentence to be safe for a given status (at_risk or cut).
+      inputs:
+        claim:
+          title: Claim
+          type: string
+          required: true
+          description: The claim sentence to rewrite.
+        status:
+          title: Status
+          type: string
+          required: true
+          description: One of shipped, at_risk or cut.
+  trigger:
+    - key: slip-trigger
+      function: on-issue-updated
+      events:
+        - avi:jira:updated:issue
+  confluence:contentBylineItem:
+    - key: launchslip-byline
+      title: Launchslip
+      resource: main
+      render: native
+      resolver:
+        function: resolver
   function:
+    - key: check-page-fn
+      handler: index.checkPage
+    - key: extract-claims-fn
+      handler: index.extractClaimsAction
+    - key: can-i-say-fn
+      handler: index.canISay
+    - key: sign-off-fn
+      handler: index.signOffAction
+    - key: suggest-wording-fn
+      handler: index.suggestWording
+    - key: on-issue-updated
+      handler: index.onIssueUpdated
     - key: resolver
-      handler: rovo-agent.messageLogger
-    - key: resolver-2
-      handler: rovo-skill.messageLogger
+      handler: index.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:page:confluence
+    - read:blogpost:confluence
+    - read:comment:confluence
+    - write:comment:confluence
+    - read:confluence-content.all
+    - read:content.permission:confluence
+    - storage:app
 app:
   runtime:
     name: nodejs24.x

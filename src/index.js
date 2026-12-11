@@ -1,0 +1,248 @@
+/**
+ * index.js - every Forge function handler referenced from manifest.yml.
+ *
+ *  - Rovo actions:   checkPage, extractClaimsAction, canISay, signOffAction, suggestWording
+ *  - Jira trigger:   onIssueUpdated (avi:jira:updated:issue)
+ *  - UI resolver:    handler (used by the Confluence byline item)
+ */
+import Resolver from '@forge/resolver';
+import { extractClaims } from './lib/claims.js';
+import { classifyIssueDetailed, STATUS_LABEL } from './lib/scoring.js';
+import { detectSlips, saferWording } from './lib/slip.js';
+import { getPage, normalisePageId, userCanReadPage, addPageFooterComment, escapeHtml } from './lib/confluence.js';
+import { getIssue, addJiraComment } from './lib/jira.js';
+import {
+  analysePage,
+  matchClaim,
+  signOff,
+  getSnapshot,
+  saveSnapshot,
+  pagesForIssue
+} from './lib/engine.js';
+
+/* ------------------------------------------------------------------ */
+/* Shared helpers                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Find the calling user's accountId for a Rovo action. Forge passes it in the
+ * second "context" argument (principal); some payloads also carry payload.context.
+ */
+function actorFrom(payload, context) {
+  return context?.principal?.accountId || payload?.context?.accountId || null;
+}
+
+/**
+ * Resolve a page id from a Rovo payload (input, URL, or the page the user is
+ * currently looking at) and verify the user may read it. The app reads pages
+ * with asApp(), so this check stops users from reading pages they cannot see.
+ */
+async function authorisedPageId(payload, context) {
+  const raw = payload?.pageId || payload?.context?.confluence?.contentId;
+  if (!raw) throw new Error('Please provide a Confluence page ID or page URL.');
+  const pageId = normalisePageId(raw);
+  const accountId = actorFrom(payload, context);
+  if (!(await userCanReadPage(pageId, accountId))) {
+    throw new Error(`You do not have permission to view page ${pageId} (or it does not exist).`);
+  }
+  return { pageId, accountId };
+}
+
+/** Wrap a Rovo action so failures become a readable message instead of a crash. */
+function rovoAction(fn) {
+  return async (payload, context) => {
+    try {
+      return await fn(payload || {}, context);
+    } catch (err) {
+      console.error('Launchslip action failed:', err);
+      return { error: err.message || String(err) };
+    }
+  };
+}
+
+/** Compact, JSON-able view of an analysis for the Rovo agent. */
+function summarise(analysis) {
+  const { score, percent, passes, counts } = analysis.readiness;
+  return {
+    pageId: analysis.pageId,
+    title: analysis.title,
+    readiness: { score, percent, passes, counts },
+    formula: 'readiness = sum(w*s)/sum(w); w = 2 for headline claims (title/first paragraph) else 1; s = 1 shipped, 0.5 at risk, 0 cut. Passes only at 100% with no cut claims.',
+    claims: analysis.claims.map((c) => ({
+      id: c.id,
+      claim: c.text,
+      headline: c.headline,
+      status: c.status,
+      label: STATUS_LABEL[c.status],
+      ticket: c.match ? c.match.key : null,
+      ticketSummary: c.match ? c.match.summary : null,
+      jiraStatus: c.match ? c.match.statusName : null,
+      overdue: c.match ? c.match.overdue : false,
+      confidence: c.match ? c.match.confidence : 0,
+      lowConfidence: !c.match || c.match.confidence < 0.67,
+      otherCandidates: c.candidates.filter((x) => !c.match || x.key !== c.match.key).map((x) => `${x.key} (${x.summary}, ${x.confidence})`),
+      saferWording: c.saferWording
+    }))
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Rovo actions                                                        */
+/* ------------------------------------------------------------------ */
+
+/** Analyse a page: per-claim status, linked ticket, readiness and safer wording. */
+export const checkPage = rovoAction(async (payload, context) => {
+  const { pageId } = await authorisedPageId(payload, context);
+  return summarise(await analysePage(pageId));
+});
+
+/** Only list the claims (no Jira lookups). */
+export const extractClaimsAction = rovoAction(async (payload, context) => {
+  const { pageId } = await authorisedPageId(payload, context);
+  const page = await getPage(pageId);
+  return { pageId, title: page.title, claims: extractClaims(page.title, page.body) };
+});
+
+/** "Can I say X?" - find the best ticket for a single sentence and give a verdict. */
+export const canISay = rovoAction(async (payload) => {
+  const claim = String(payload.claim || '').trim();
+  if (!claim) throw new Error('Please provide the sentence (claim) you want to check.');
+  const { match, candidates } = await matchClaim(claim);
+  const verdicts = { shipped: 'Yes, shipped', at_risk: 'Not yet', cut: 'No, cut' };
+  if (!match) {
+    return {
+      claim,
+      verdict: 'Not yet',
+      reason: 'No Jira ticket confidently matches this claim, so it cannot be proven shipped.',
+      candidates: candidates.slice(0, 3).map((c) => ({ key: c.key, summary: c.summary, jiraStatus: c.statusName, confidence: c.confidence })),
+      saferWording: saferWording(claim, 'at_risk')
+    };
+  }
+  return {
+    claim,
+    verdict: verdicts[match.status],
+    ticket: match.key,
+    ticketSummary: match.summary,
+    jiraStatus: match.statusName,
+    status: match.status,
+    confidence: match.confidence,
+    saferWording: match.status === 'shipped' ? null : saferWording(claim, match.status)
+  };
+});
+
+/** Sign off a page: freeze claims so later slips trigger alerts. */
+export const signOffAction = rovoAction(async (payload, context) => {
+  const { pageId, accountId } = await authorisedPageId(payload, context);
+  const { snapshot, readiness } = await signOff(pageId, accountId);
+  return {
+    pageId: snapshot.pageId,
+    title: snapshot.title,
+    signedOffAt: snapshot.signedOffAt,
+    readiness,
+    linkedTickets: snapshot.claims.filter((c) => c.key).map((c) => `${c.key} (${c.statusName})`),
+    message: 'Signed off. Launchslip will comment on the page and the ticket if any linked ticket slips.'
+  };
+});
+
+/** Deterministic safer wording for a claim given a status. */
+export const suggestWording = rovoAction(async (payload) => {
+  const claim = String(payload.claim || '').trim();
+  const status = ['shipped', 'at_risk', 'cut'].includes(payload.status) ? payload.status : 'at_risk';
+  if (!claim) throw new Error('Please provide the sentence (claim) to rewrite.');
+  return { claim, status, saferWording: saferWording(claim, status) };
+});
+
+/* ------------------------------------------------------------------ */
+/* Jira trigger: avi:jira:updated:issue                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * When an issue changes, check every signed-off page that quotes it. If the
+ * issue got worse (e.g. Done -> Won't Do), comment on the page and the issue,
+ * then update the snapshot so the same alert is not posted twice.
+ */
+export async function onIssueUpdated(event) {
+  const issueKey = event?.issue?.key;
+  if (!issueKey) return;
+
+  // Skip updates that did not touch status/resolution (comments, labels, ...).
+  const items = event?.changelog?.items;
+  if (Array.isArray(items) && items.length > 0 && !items.some((i) => ['status', 'resolution'].includes(String(i.field).toLowerCase()))) {
+    return;
+  }
+
+  const pageIds = await pagesForIssue(issueKey);
+  if (pageIds.length === 0) return;
+
+  // Always re-fetch: the event payload may be stale or partial.
+  const issue = await getIssue(issueKey);
+  if (!issue) return;
+  const { status } = classifyIssueDetailed(issue);
+
+  for (const pageId of pageIds) {
+    try {
+      const snapshot = await getSnapshot(pageId);
+      const slips = detectSlips(snapshot, issueKey, status);
+
+      // Refresh stored status even if nothing slipped (e.g. at_risk -> shipped),
+      // so future comparisons start from the latest known state.
+      let changed = false;
+      for (const c of snapshot?.claims || []) {
+        if (c.key === issueKey && (c.status !== status || c.statusName !== issue.statusName)) {
+          c.status = status;
+          c.statusName = issue.statusName;
+          changed = true;
+        }
+      }
+
+      if (slips.length > 0) {
+        const label = issue.resolutionName ? `${issue.statusName} (${issue.resolutionName})` : issue.statusName;
+        const html = slips
+          .map(
+            (s) =>
+              `<p><strong>Launchslip slip alert:</strong> ${escapeHtml(issueKey)} moved to ${escapeHtml(label)}. ` +
+              `This sentence is no longer true: <em>"${escapeHtml(s.claim.text)}"</em>. ` +
+              `Safer wording: <em>"${escapeHtml(s.saferWording)}"</em></p>`
+          )
+          .join('');
+        await addPageFooterComment(pageId, html, snapshot.type || 'page');
+
+        const jiraText = slips
+          .map((s) => `Launchslip slip alert: ${issueKey} moved to ${label}. Signed-off launch page "${snapshot.title}" (${pageId}) says: "${s.claim.text}". Safer wording: "${s.saferWording}"`)
+          .join('\n');
+        await addJiraComment(issueKey, jiraText);
+
+        console.log(`LAUNCHSLIP_SLIP_ALERT key=${issueKey} page=${pageId} from=${slips[0].from} to=${status} claims=${slips.length}`);
+      }
+
+      if (changed) await saveSnapshot(snapshot);
+    } catch (err) {
+      // One broken page must not stop alerts for the others.
+      console.error(`Launchslip: failed to process page ${pageId} for ${issueKey}:`, err);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* UI resolver (Confluence byline item)                                */
+/* ------------------------------------------------------------------ */
+
+const resolver = new Resolver();
+
+/** The byline is rendered on a page the user is viewing, so context gives the page id. */
+function contextPageId(req) {
+  const id = req.context?.extension?.content?.id;
+  if (!id) throw new Error('No Confluence content in context.');
+  return String(id);
+}
+
+resolver.define('analyse', async (req) => analysePage(contextPageId(req)));
+
+resolver.define('signOff', async (req) => {
+  const { snapshot, readiness } = await signOff(contextPageId(req), req.context.accountId);
+  return { snapshot, readiness };
+});
+
+resolver.define('getSnapshot', async (req) => getSnapshot(contextPageId(req)));
+
+export const handler = resolver.getDefinitions();
