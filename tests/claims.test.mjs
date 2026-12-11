@@ -62,3 +62,24 @@ test('confidence by keyword overlap, explicit key = 1', () => {
 test('release-name titles are not claims', () => {
   assert.equal(isClaim('Launch: Spring 2027 release'), false);
 });
+
+test('stem() normalises simple plural/tense variants', async () => {
+  const { stem } = await import('../src/lib/claims.js');
+  assert.equal(stem('notifications'), stem('notification'));
+  assert.equal(stem('changes'), stem('change'));
+  assert.equal(stem('changed'), stem('change'));
+  assert.equal(stem('supported'), stem('support'));
+  assert.equal(stem('shipping'), stem('ship'));
+  assert.equal(stem('shipped'), stem('ship'));
+  assert.equal(stem('boxes'), stem('box'));
+  assert.equal(stem('policies'), stem('policy'));
+  assert.equal(stem('sso'), 'sso'); // short words untouched
+});
+
+test('confidence tolerates plural/stem differences in real launch claims', () => {
+  assert.equal(confidence('You can now get Slack notifications when a report changes.', 'Slack notifications'), 1);
+  assert.equal(confidence('Custom domains are now supported.', 'Custom domain support'), 1);
+  assert.equal(confidence('You can export the audit log with one click.', 'Audit log export'), 1);
+  assert.equal(confidence('Two-factor authentication now protects every account.', 'Two-factor authentication'), 1);
+  assert.equal(confidence('Bulk CSV import lets you upload thousands of rows.', 'Bulk CSV import'), 1);
+});

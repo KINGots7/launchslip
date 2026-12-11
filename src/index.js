@@ -5,12 +5,12 @@
  *  - Jira trigger:   onIssueUpdated (avi:jira:updated:issue)
  *  - UI resolver:    handler (used by the Confluence byline item)
  */
-import Resolver from '@forge/resolver';
+import * as ResolverPkg from '@forge/resolver';
 import { extractClaims } from './lib/claims.js';
 import { classifyIssueDetailed, STATUS_LABEL } from './lib/scoring.js';
-import { detectSlips, saferWording } from './lib/slip.js';
+import { detectSlips, saferWording, mergeSignoffProperty } from './lib/slip.js';
 import { getPage, normalisePageId, userCanReadPage, addPageFooterComment, escapeHtml } from './lib/confluence.js';
-import { getIssue, addJiraComment } from './lib/jira.js';
+import { getIssue, addJiraComment, getSignoffProperty, setSignoffProperty } from './lib/jira.js';
 import {
   analysePage,
   matchClaim,
@@ -19,6 +19,20 @@ import {
   saveSnapshot,
   pagesForIssue
 } from './lib/engine.js';
+
+/**
+ * ESM/CJS interop guard. @forge/resolver is published as CommonJS with
+ * `exports.default = Resolver`. Depending on how the bundler wraps it, the
+ * namespace import can expose the class directly, as `.default`, or as
+ * `.default.default`. Unwrap until we reach the actual constructor so that
+ * `new Resolver()` never fails with "is not a constructor" at module load.
+ */
+function unwrapDefault(mod) {
+  let value = mod;
+  while (value && typeof value !== 'function' && value.default) value = value.default;
+  return value;
+}
+const Resolver = unwrapDefault(ResolverPkg);
 
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
@@ -163,31 +177,57 @@ export const suggestWording = rovoAction(async (payload) => {
  */
 export async function onIssueUpdated(event) {
   const issueKey = event?.issue?.key;
+  const items = event?.changelog?.items;
+  // Diagnostic log first, so we can always see the trigger fired in `forge logs`.
+  console.log('LAUNCHSLIP_TRIGGER', issueKey, JSON.stringify(Array.isArray(items) ? items.map((i) => i.field) : []));
   if (!issueKey) return;
 
   // Skip updates that did not touch status/resolution (comments, labels, ...).
-  const items = event?.changelog?.items;
   if (Array.isArray(items) && items.length > 0 && !items.some((i) => ['status', 'resolution'].includes(String(i.field).toLowerCase()))) {
     return;
   }
 
-  const pageIds = await pagesForIssue(issueKey);
-  if (pageIds.length === 0) return;
+  // Collect snapshots (pageId -> snapshot). Primary source: the Jira issue
+  // property written by sign-off (visible across installations). Secondary:
+  // KVS, which only has data if sign-off ran in this same installation.
+  const snapshots = new Map();
+  let property = null;
+  try {
+    property = await getSignoffProperty(issueKey);
+  } catch (err) {
+    console.error(`Launchslip: failed to read sign-off property on ${issueKey}:`, err);
+  }
+  for (const [pageId, page] of Object.entries(property?.pages || {})) {
+    snapshots.set(String(pageId), { pageId: String(pageId), ...page, claims: (page.claims || []).map((c) => ({ ...c })) });
+  }
+  try {
+    for (const pageId of await pagesForIssue(issueKey)) {
+      if (snapshots.has(String(pageId))) continue;
+      const snap = await getSnapshot(pageId);
+      if (snap) snapshots.set(String(pageId), snap);
+    }
+  } catch (err) {
+    console.error(`Launchslip: failed to read KVS snapshots for ${issueKey}:`, err);
+  }
+  if (snapshots.size === 0) return;
 
   // Always re-fetch: the event payload may be stale or partial.
   const issue = await getIssue(issueKey);
   if (!issue) return;
   const { status } = classifyIssueDetailed(issue);
 
-  for (const pageId of pageIds) {
+  // Working copy of the property; written back once at the end if anything changed.
+  let nextProperty = property ? { pages: { ...(property.pages || {}) } } : null;
+  let propertyChanged = false;
+
+  for (const [pageId, snapshot] of snapshots) {
     try {
-      const snapshot = await getSnapshot(pageId);
       const slips = detectSlips(snapshot, issueKey, status);
 
       // Refresh stored status even if nothing slipped (e.g. at_risk -> shipped),
       // so future comparisons start from the latest known state.
       let changed = false;
-      for (const c of snapshot?.claims || []) {
+      for (const c of snapshot.claims || []) {
         if (c.key === issueKey && (c.status !== status || c.statusName !== issue.statusName)) {
           c.status = status;
           c.statusName = issue.statusName;
@@ -197,28 +237,67 @@ export async function onIssueUpdated(event) {
 
       if (slips.length > 0) {
         const label = issue.resolutionName ? `${issue.statusName} (${issue.resolutionName})` : issue.statusName;
-        const html = slips
-          .map(
-            (s) =>
-              `<p><strong>Launchslip slip alert:</strong> ${escapeHtml(issueKey)} moved to ${escapeHtml(label)}. ` +
-              `This sentence is no longer true: <em>"${escapeHtml(s.claim.text)}"</em>. ` +
-              `Safer wording: <em>"${escapeHtml(s.saferWording)}"</em></p>`
-          )
-          .join('');
-        await addPageFooterComment(pageId, html, snapshot.type || 'page');
 
+        // Jira comment always (same product as this trigger, so it should work).
         const jiraText = slips
           .map((s) => `Launchslip slip alert: ${issueKey} moved to ${label}. Signed-off launch page "${snapshot.title}" (${pageId}) says: "${s.claim.text}". Safer wording: "${s.saferWording}"`)
           .join('\n');
         await addJiraComment(issueKey, jiraText);
 
+        // Confluence footer comment is best effort: cross-product calls from the
+        // Jira installation may fail, and that must not block the Jira alert.
+        try {
+          const html = slips
+            .map(
+              (s) =>
+                `<p><strong>Launchslip slip alert:</strong> ${escapeHtml(issueKey)} moved to ${escapeHtml(label)}. ` +
+                `This sentence is no longer true: <em>"${escapeHtml(s.claim.text)}"</em>. ` +
+                `Safer wording: <em>"${escapeHtml(s.saferWording)}"</em></p>`
+            )
+            .join('');
+          await addPageFooterComment(pageId, html, snapshot.type || 'page');
+        } catch (err) {
+          console.error(`Launchslip: Confluence footer comment failed for page ${pageId}:`, err);
+        }
+
         console.log(`LAUNCHSLIP_SLIP_ALERT key=${issueKey} page=${pageId} from=${slips[0].from} to=${status} claims=${slips.length}`);
       }
 
-      if (changed) await saveSnapshot(snapshot);
+      if (changed) {
+        // Update the issue property so the same alert is not repeated.
+        if (nextProperty?.pages?.[pageId]) {
+          nextProperty = mergeSignoffProperty(nextProperty, snapshot, issueKey);
+          propertyChanged = true;
+        }
+        // Also keep the KVS copy in sync if this installation has one. The
+        // property copy only holds this issue's claims, so patch the stored
+        // full snapshot's claims in place rather than overwriting it.
+        try {
+          const stored = await getSnapshot(pageId);
+          if (stored) {
+            for (const c of stored.claims || []) {
+              if (c.key === issueKey) {
+                c.status = status;
+                c.statusName = issue.statusName;
+              }
+            }
+            await saveSnapshot(stored);
+          }
+        } catch (err) {
+          console.error(`Launchslip: failed to update KVS snapshot ${pageId}:`, err);
+        }
+      }
     } catch (err) {
       // One broken page must not stop alerts for the others.
       console.error(`Launchslip: failed to process page ${pageId} for ${issueKey}:`, err);
+    }
+  }
+
+  if (propertyChanged) {
+    try {
+      await setSignoffProperty(issueKey, nextProperty);
+    } catch (err) {
+      console.error(`Launchslip: failed to update sign-off property on ${issueKey}:`, err);
     }
   }
 }

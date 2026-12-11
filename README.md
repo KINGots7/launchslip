@@ -96,7 +96,15 @@ The script prints the issue keys with their statuses, plus the page id and URL.
    ```
 6. To show that harmless moves are ignored, move an *In Progress* ticket to another in-progress status. No alert is posted.
 
-> Simplified Jira workflows often won't let you set a resolution on a transition. In that case, add a **Won't Do** status to the workflow. Alternatively, move a **Done** ticket back to **In Progress**: shipped → at risk is also a slip.
+> Simplified Jira workflows have no **Won't Do** status. Add one in **Board settings > Columns** (status category **Done**), then run `node scripts/move.mjs LAUNCH-1 "Won't Do"` to mark that claim **Cut**. Alternatively, move a **Done** ticket back to **In Progress**: shipped → at risk is also a slip.
+
+## Verified end to end
+
+Tested on a Forge demo site:
+
+- The agent analysis matched **10/10** claims on the seeded page (readiness **75%**).
+- Sign-off was mirrored to a Jira issue property.
+- Moving **LAUNCH-2** from *Done* to *In Progress* fired the slip trigger. It posted a Confluence footer comment with the exact sentence and safer wording, plus a Jira comment.
 
 ## Tests
 

@@ -10,11 +10,10 @@
   "name": "launchslip-app",
   "version": "1.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
   "description": "Launchslip: If it didn't ship, don't say it.",
   "scripts": {
-    "test": "node --test tests/*.test.js",
+    "test": "node --test tests/*.test.mjs",
     "lint": "forge lint"
   }
 }

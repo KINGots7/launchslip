@@ -5,13 +5,19 @@
  *   snapshot-<pageId>  -> { pageId, title, type, signedOffBy, signedOffAt,
  *                           claims:[{id,text,key,status,statusName}] }
  *   issue-<ISSUEKEY>   -> [pageId, ...]   (reverse index used by the trigger)
+ *
+ * KVS is scoped per installation, and the Jira trigger runs in a different
+ * installation (Jira) than sign-off (Confluence). So sign-off ALSO mirrors the
+ * per-issue data onto each linked Jira issue as the `launchslip-signoff`
+ * entity property: { pages: { "<pageId>": { title, type, signedOffBy,
+ * signedOffAt, claims:[...] } } } - claims limited to that issue key.
  */
 import { kvs } from '@forge/kvs';
 import { extractClaims, confidence } from './claims.js';
 import { classifyIssueDetailed, readiness } from './scoring.js';
-import { saferWording } from './slip.js';
+import { saferWording, mergeSignoffProperty } from './slip.js';
 import { getPage } from './confluence.js';
-import { searchIssues } from './jira.js';
+import { searchIssues, getRecentIssues, getSignoffProperty, setSignoffProperty } from './jira.js';
 
 // Below this confidence a candidate ticket is not linked to the claim.
 export const MIN_CONFIDENCE = 0.34;
@@ -20,11 +26,54 @@ const snapshotKey = (pageId) => `snapshot-${pageId}`;
 const indexKey = (issueKey) => `issue-${issueKey}`;
 
 /**
+ * Create a per-request cache for the "recent issues" fallback. Pass the same
+ * object to every matchClaim() call within one analysis so the fallback JQL
+ * request runs at most once, even when claims are matched in parallel (we cache
+ * the in-flight Promise, not just the result).
+ */
+export function createMatchContext() {
+  return { recentIssues: null };
+}
+
+/** Lazily fetch (once per context) the recently updated issues. Never throws. */
+function recentIssuesFor(ctx) {
+  if (!ctx.recentIssues) {
+    ctx.recentIssues = getRecentIssues().catch((err) => {
+      // The fallback is best-effort: if it fails we still have text-search results.
+      console.error('Launchslip: recent-issues fallback search failed:', err);
+      return [];
+    });
+  }
+  return ctx.recentIssues;
+}
+
+/**
  * Match one claim sentence to its best Jira ticket.
+ * Candidates come from (a) Jira text search / explicit keys and (b) a cached list
+ * of recently updated issues; both are scored locally with confidence(),
+ * de-duplicated by issue key, and the best one at/above MIN_CONFIDENCE wins.
+ *
+ * @param {string} claimText
+ * @param {object} [ctx] - from createMatchContext(); share it across calls to
+ *                         avoid re-fetching the fallback list.
  * @returns {Promise<{match:object|null, candidates:object[]}>}
  */
-export async function matchClaim(claimText) {
-  const issues = await searchIssues(claimText);
+export async function matchClaim(claimText, ctx = createMatchContext()) {
+  const [searched, recent] = await Promise.all([searchIssues(claimText), recentIssuesFor(ctx)]);
+
+  // Text-search results go first so that, on equal confidence, they win the
+  // (stable) sort below. Dedupe by key.
+  const seen = new Set();
+  const issues = [];
+  // Fallback issues with zero keyword overlap are irrelevant noise - drop them.
+  const relevantRecent = recent.filter((issue) => confidence(claimText, issue.summary, issue.key) > 0);
+  for (const issue of [...searched, ...relevantRecent]) {
+    if (issue && !seen.has(issue.key)) {
+      seen.add(issue.key);
+      issues.push(issue);
+    }
+  }
+
   const candidates = issues
     .map((issue) => {
       const detail = classifyIssueDetailed(issue);
@@ -48,11 +97,13 @@ export async function matchClaim(claimText) {
 export async function analysePage(pageId) {
   const page = await getPage(pageId);
   const extracted = extractClaims(page.title, page.body);
+  // One shared cache per analysis: the fallback issue list is fetched once.
+  const ctx = createMatchContext();
 
   // Match claims in parallel; each claim makes at most a few small requests.
   const claims = await Promise.all(
     extracted.map(async (claim) => {
-      const { match, candidates } = await matchClaim(claim.text);
+      const { match, candidates } = await matchClaim(claim.text, ctx);
       // Unmatched claims are treated as at risk: we cannot prove they shipped.
       const status = match ? match.status : 'at_risk';
       return {
@@ -123,6 +174,19 @@ export async function signOff(pageId, accountId) {
     else pages.delete(snapshot.pageId);
     if (pages.size > 0) await kvs.set(indexKey(key), Array.from(pages));
     else await kvs.delete(indexKey(key));
+  }
+
+  // Mirror to Jira issue properties so the Jira-installation trigger can see
+  // the sign-off. Read-modify-write so other pages quoting the same issue are
+  // kept. Keys dropped since the last sign-off get this page removed.
+  for (const key of new Set([...newKeys, ...oldKeys])) {
+    try {
+      const existing = await getSignoffProperty(key);
+      await setSignoffProperty(key, mergeSignoffProperty(existing, snapshot, key));
+    } catch (err) {
+      // Don't fail the whole sign-off for one issue; the KVS copy is saved.
+      console.error(`Launchslip: failed to mirror sign-off to ${key}:`, err);
+    }
   }
 
   return { snapshot, readiness: analysis.readiness };

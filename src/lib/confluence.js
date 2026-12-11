@@ -1,7 +1,13 @@
 /**
  * confluence.js - thin wrappers around the Confluence Cloud REST API (v2) using @forge/api.
  */
-import api, { route } from '@forge/api';
+import * as ApiPkg from '@forge/api';
+
+// ESM/CJS interop guard: @forge/api is CommonJS; depending on bundler interop
+// the default export may arrive wrapped. Prefer the object that actually has
+// asUser/asApp, falling back to the namespace itself (which also exports them).
+const route = ApiPkg.route ?? ApiPkg.default?.route;
+const api = [ApiPkg.default?.default, ApiPkg.default, ApiPkg].find((m) => m && typeof m.asUser === 'function') ?? ApiPkg;
 
 /** Throw a helpful error (status + body) when Confluence returns a non-2xx response. */
 async function ensureOk(res, what) {

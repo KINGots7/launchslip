@@ -45,3 +45,18 @@ test('saferWording is deterministic', () => {
   assert.match(saferWording('LAUNCH-7 is fixed.', 'cut'), /^Remove this sentence/);
   assert.equal(saferWording('LAUNCH-7 is fixed.', 'at_risk'), 'Coming soon: LAUNCH-7 is fixed.');
 });
+
+test('mergeSignoffProperty keeps other pages and only stores claims for the key', async () => {
+  const { mergeSignoffProperty } = await import('../src/lib/slip.js');
+  const snap = {
+    pageId: '42', title: 'T', signedOffBy: 'u', signedOffAt: 'now',
+    claims: [
+      { id: 'c1', text: 'A', key: 'L-1', status: 'shipped', statusName: 'Done' },
+      { id: 'c2', text: 'B', key: 'L-2', status: 'shipped', statusName: 'Done' }
+    ]
+  };
+  const merged = mergeSignoffProperty({ pages: { 7: { title: 'Other', claims: [] } } }, snap, 'L-1');
+  assert.ok(merged.pages['7']);
+  assert.deepEqual(merged.pages['42'].claims.map((c) => c.id), ['c1']);
+  assert.equal(mergeSignoffProperty(merged, snap, 'L-9').pages['42'], undefined);
+});

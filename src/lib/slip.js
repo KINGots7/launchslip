@@ -102,3 +102,33 @@ export function saferWording(claimText, status) {
   const rewritten = applyFirst(text, SOON_REWRITES);
   return rewritten ? tidy(rewritten) : `Coming soon: ${tidy(text)}`;
 }
+
+/**
+ * Pure helper: merge one page's signed-off claims for `issueKey` into an
+ * existing launchslip-signoff issue property value. Only claims linked to that
+ * key are stored. If the page no longer has claims for the key, the page entry
+ * is removed. Returns a NEW object (input is not mutated).
+ *
+ * @param {{pages?:object}|null} property existing property value (or null)
+ * @param {{pageId:string,title:string,type?:string,signedOffBy:string|null,signedOffAt:string,claims:object[]}} snapshot
+ * @param {string} issueKey
+ * @returns {{pages:object}}
+ */
+export function mergeSignoffProperty(property, snapshot, issueKey) {
+  const pages = { ...(property?.pages || {}) };
+  const claims = (snapshot.claims || [])
+    .filter((c) => c.key === issueKey)
+    .map(({ id, text, key, status, statusName }) => ({ id, text, key, status, statusName }));
+  if (claims.length > 0) {
+    pages[String(snapshot.pageId)] = {
+      title: snapshot.title,
+      type: snapshot.type || 'page',
+      signedOffBy: snapshot.signedOffBy ?? null,
+      signedOffAt: snapshot.signedOffAt,
+      claims
+    };
+  } else {
+    delete pages[String(snapshot.pageId)];
+  }
+  return { pages };
+}

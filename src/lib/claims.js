@@ -168,10 +168,27 @@ export function keywordsFor(text) {
 }
 
 /**
- * Light stemming so "exports" matches "export" and "reports" matches "report".
+ * Light stemming so simple plural / tense variants compare equal, e.g.
+ * "exports"/"export", "notifications"/"notification", "supported"/"support",
+ * "changes"/"changed"/"change", "shipping"/"shipped"/"ship".
+ * Deliberately crude (not a full Porter stemmer): both sides of a comparison go
+ * through the same function, so it only needs to be consistent, not "correct".
+ * Exported for unit tests.
  */
-function stem(word) {
-  return word.replace(/(ing|ed|es|s)$/, '') || word;
+export function stem(word) {
+  let w = String(word || '').toLowerCase();
+  // Leave short words alone ("is", "sso", "bus") - stripping would destroy them.
+  if (w.length <= 3) return w;
+  if (w.endsWith('ies') && w.length > 4) w = w.slice(0, -3) + 'y';
+  else if (w.endsWith('ing') && w.length > 5) w = w.slice(0, -3);
+  else if (w.endsWith('ed') && w.length > 4) w = w.slice(0, -2);
+  else if (/(ss|x|z|ch|sh)es$/.test(w)) w = w.slice(0, -2);
+  else if (w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
+  // Collapse a doubled final consonant left by -ed/-ing ("shipp" -> "ship").
+  w = w.replace(/([b-df-hj-np-tv-z])\1$/, '$1');
+  // Drop a trailing silent "e" so "change" and "chang(ed)" agree.
+  if (w.length > 3 && w.endsWith('e')) w = w.slice(0, -1);
+  return w;
 }
 
 /**

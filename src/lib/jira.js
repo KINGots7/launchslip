@@ -5,7 +5,13 @@
  * there is no user). `route` is a tagged template that safely URL-encodes the
  * values interpolated into the path, preventing path-injection bugs.
  */
-import api, { route } from '@forge/api';
+import * as ApiPkg from '@forge/api';
+
+// ESM/CJS interop guard: @forge/api is CommonJS; depending on bundler interop
+// the default export may arrive wrapped. Prefer the object that actually has
+// asUser/asApp, falling back to the namespace itself (which also exports them).
+const route = ApiPkg.route ?? ApiPkg.default?.route;
+const api = [ApiPkg.default?.default, ApiPkg.default, ApiPkg].find((m) => m && typeof m.asUser === 'function') ?? ApiPkg;
 import { keywordsFor, issueKeysIn } from './claims.js';
 
 // Only fetch the fields we need, to keep responses small and fast.
@@ -99,6 +105,20 @@ export async function searchIssues(claimText) {
   return results;
 }
 
+/**
+ * Fetch recently updated issues as a local-scoring fallback for claim matching.
+ *
+ * Jira's `text ~` search needs every term to match (and does not stem the way we
+ * do), so claims like "Custom domains are now supported" can miss an issue
+ * titled "Custom domain support". Pulling the 100 most recently updated issues
+ * once per analysis and scoring them locally with confidence() catches those.
+ *
+ * @returns {Promise<object[]>} simplified issues (same shape as searchIssues)
+ */
+export async function getRecentIssues() {
+  return searchJql('updated >= -180d ORDER BY updated DESC', 100);
+}
+
 /** Add a plain-text comment to a Jira issue (wrapped in Atlassian Document Format). */
 export async function addJiraComment(key, text) {
   const body = {
@@ -115,4 +135,39 @@ export async function addJiraComment(key, text) {
   });
   await ensureOk(res, `Add comment to ${key}`);
   return res.json();
+}
+
+/* ------------------------------------------------------------------ */
+/* Issue entity property: launchslip-signoff                           */
+/* ------------------------------------------------------------------ */
+
+// Forge KVS is scoped per installation. Sign-off runs in the Confluence
+// installation but the issue trigger runs in the Jira installation, so the
+// trigger cannot see the Confluence-side KVS. We therefore mirror the per-issue
+// sign-off data onto the Jira issue itself as an entity property, which both
+// installations can read/write through the Jira REST API.
+export const SIGNOFF_PROPERTY = 'launchslip-signoff';
+
+/**
+ * Read the launchslip-signoff property of an issue.
+ * @returns {Promise<{pages:object}|null>} the property value, or null if it does not exist (404).
+ */
+export async function getSignoffProperty(key) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}/properties/${SIGNOFF_PROPERTY}`, {
+    headers: { Accept: 'application/json' }
+  });
+  if (res.status === 404) return null;
+  await ensureOk(res, `Read ${SIGNOFF_PROPERTY} on ${key}`);
+  const json = await res.json();
+  return json?.value || null;
+}
+
+/** Create or overwrite the launchslip-signoff property of an issue. */
+export async function setSignoffProperty(key, value) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}/properties/${SIGNOFF_PROPERTY}`, {
+    method: 'PUT',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(value)
+  });
+  await ensureOk(res, `Write ${SIGNOFF_PROPERTY} on ${key}`);
 }
