@@ -7,6 +7,7 @@
  *   "at_risk" - work exists but is not done (or we could not find a ticket).
  *   "cut"     - the ticket was abandoned (Won't Do, Cancelled, ...); the sentence is false.
  */
+import { saferWording as rewrite } from './wording.js';
 
 // Rank order used to detect "slips" (a lower rank is worse).
 export const RANK = Object.freeze({ cut: 0, at_risk: 1, shipped: 2 });
@@ -101,3 +102,56 @@ export const STATUS_LABEL = Object.freeze({
   at_risk: '⚠️ At risk',
   cut: '❌ Cut'
 });
+
+
+/**
+ * Normalise one claim from any of the shapes used in the app:
+ *  - analysis claims  { text, status, match:{key,statusName}, saferWording }
+ *  - snapshot claims  { text, key, status, statusName }
+ *  - agent summaries  { claim, ticket, jiraStatus, status, saferWording }
+ * Unknown/missing statuses count as at_risk (cannot be proven shipped).
+ */
+function gateClaim(c = {}) {
+  const status = c.status === 'shipped' || c.status === 'cut' ? c.status : 'at_risk';
+  const text = String(c.text ?? c.claim ?? '');
+  return {
+    text,
+    key: c.match?.key ?? c.key ?? c.ticket ?? null,
+    jiraStatus: c.match?.statusName ?? c.statusName ?? c.jiraStatus ?? null,
+    status,
+    label: STATUS_LABEL[status],
+    saferWording: status === 'shipped' ? null : c.saferWording || rewrite(text, status)
+  };
+}
+
+/**
+ * Publish gate: a page may be published only when EVERY claim has shipped.
+ *
+ * Accepts an array of claims, or any object with a `claims` array (an
+ * analysis result or a signed-off snapshot).
+ *
+ * @param {object[]|{claims:object[]}} readinessOrClaims
+ * @returns {{verdict:'ok'|'blocked', shippedCount:number, total:number, label:string,
+ *            blockers:{text:string,key:string|null,jiraStatus:string|null,status:string,label:string,saferWording:string|null}[]}}
+ *          blockers: every cut claim first, then at-risk / unmatched claims
+ *          (page order is kept inside each group).
+ */
+export function publishGate(readinessOrClaims) {
+  const raw = Array.isArray(readinessOrClaims) ? readinessOrClaims : readinessOrClaims?.claims || [];
+  const claims = raw.map(gateClaim);
+  const shippedCount = claims.filter((c) => c.status === 'shipped').length;
+  const total = claims.length;
+  const blockers = [...claims.filter((c) => c.status === 'cut'), ...claims.filter((c) => c.status === 'at_risk')];
+  return {
+    verdict: blockers.length === 0 ? 'ok' : 'blocked',
+    shippedCount,
+    total,
+    label: `${shippedCount} of ${total} claims shipped`,
+    blockers
+  };
+}
+
+/** One-line message for the gate, e.g. "⛔ Blocked: 8 of 10 claims shipped". */
+export function gateMessage(gate) {
+  return gate.verdict === 'ok' ? `\u2705 Ready to publish: ${gate.label}` : `\u26d4 Blocked: ${gate.label}`;
+}

@@ -1,14 +1,23 @@
 /**
  * index.js - every Forge function handler referenced from manifest.yml.
  *
- *  - Rovo actions:   checkPage, extractClaimsAction, canISay, signOffAction, suggestWording
+ *  - Rovo actions:   checkPage, extractClaimsAction, canISay, signOffAction, suggestWording,
+ *                    publishGate
  *  - Jira trigger:   onIssueUpdated (avi:jira:updated:issue)
  *  - UI resolver:    handler (used by the Confluence byline item)
  */
 import * as ResolverPkg from '@forge/resolver';
+import { kvs } from '@forge/kvs';
 import { extractClaims } from './lib/claims.js';
-import { classifyIssueDetailed, STATUS_LABEL } from './lib/scoring.js';
-import { detectSlips, saferWording, mergeSignoffProperty } from './lib/slip.js';
+import { classifyIssueDetailed, STATUS_LABEL, publishGate as computeGate, gateMessage } from './lib/scoring.js';
+import {
+  detectSlips,
+  saferWording,
+  mergeSignoffProperty,
+  alertMarkerKey,
+  shouldSkipAlert,
+  DEDUP_WINDOW_MS
+} from './lib/slip.js';
 import { getPage, normalisePageId, userCanReadPage, addPageFooterComment, escapeHtml } from './lib/confluence.js';
 import { getIssue, addJiraComment, getSignoffProperty, setSignoffProperty } from './lib/jira.js';
 import {
@@ -144,19 +153,56 @@ export const canISay = rovoAction(async (payload) => {
   };
 });
 
-/** Sign off a page: freeze claims so later slips trigger alerts. */
+/**
+ * Sign off a page: freeze claims so later slips trigger alerts.
+ * A blocked page is still signed off, but engine.signOff() also posts a
+ * "Not ready to publish" footer comment; the gate is returned for the agent.
+ */
 export const signOffAction = rovoAction(async (payload, context) => {
   const { pageId, accountId } = await authorisedPageId(payload, context);
-  const { snapshot, readiness } = await signOff(pageId, accountId);
+  const { snapshot, readiness, gate, bannerPosted } = await signOff(pageId, accountId);
+  const watching = 'Launchslip will comment on the page and the ticket if any linked ticket slips.';
   return {
     pageId: snapshot.pageId,
     title: snapshot.title,
     signedOffAt: snapshot.signedOffAt,
     readiness,
+    gate,
+    bannerPosted,
     linkedTickets: snapshot.claims.filter((c) => c.key).map((c) => `${c.key} (${c.statusName})`),
-    message: 'Signed off. Launchslip will comment on the page and the ticket if any linked ticket slips.'
+    message:
+      gate.verdict === 'ok'
+        ? `Signed off. ${gateMessage(gate)}. ${watching}`
+        : `Signed off, but NOT ready to publish (${gate.label}). A "Not ready to publish" comment ${
+            bannerPosted ? 'was posted on the page' : 'was already posted on the page recently'
+          }. ${watching}`
   };
 });
+
+/**
+ * "Ready to publish?" - the publish gate. Passes only when every claim on the
+ * page is shipped; otherwise lists the blocking claims (cut first, then at risk).
+ */
+export const publishGate = rovoAction(async (payload, context) => {
+  const { pageId } = await authorisedPageId(payload, context);
+  return gateResult(pageId);
+});
+
+/**
+ * Shared publish gate logic (used by the publish-gate action).
+ * Callers are responsible for any authorisation check.
+ */
+async function gateResult(pageId) {
+  const analysis = await analysePage(pageId);
+  const gate = computeGate(analysis.claims);
+  return {
+    pageId: analysis.pageId,
+    title: analysis.title,
+    message: gateMessage(gate),
+    ...gate,
+    readinessPercent: analysis.readiness.percent
+  };
+}
 
 /** Deterministic safer wording for a claim given a status. */
 export const suggestWording = rovoAction(async (payload) => {
@@ -235,6 +281,15 @@ export async function onIssueUpdated(event) {
         }
       }
 
+      // Dedup guard: Jira may deliver the same event twice, and the property
+      // and KVS copies can race. Skip if this exact issue + page + from->to
+      // transition was alerted within the last 2 minutes. The marker lives in
+      // this (Jira) installation's KVS; only the trigger reads it.
+      if (slips.length > 0 && (await alreadyAlerted(issueKey, pageId, slips[0].from, status))) {
+        console.log(`LAUNCHSLIP_DEDUP_SKIP key=${issueKey} page=${pageId} from=${slips[0].from} to=${status}`);
+        slips.length = 0; // still fall through so the stored status is refreshed below
+      }
+
       if (slips.length > 0) {
         const label = issue.resolutionName ? `${issue.statusName} (${issue.resolutionName})` : issue.statusName;
 
@@ -302,6 +357,27 @@ export async function onIssueUpdated(event) {
   }
 }
 
+/**
+ * Check-and-set the slip alert dedup marker. Returns true if the same alert was
+ * posted less than 2 minutes ago; otherwise records "now" and returns false.
+ * The marker is written BEFORE the comments are posted so a duplicate event
+ * arriving moments later is also skipped. KVS failures never block an alert.
+ */
+async function alreadyAlerted(issueKey, pageId, from, to) {
+  const key = alertMarkerKey(issueKey, pageId, from, to);
+  const now = Date.now();
+  try {
+    const last = await kvs.get(key);
+    if (shouldSkipAlert(last, now, DEDUP_WINDOW_MS)) return true;
+    // TTL lets KVS clean the marker up; the timestamp comparison above is the
+    // real check because TTL expiry is not exact.
+    await kvs.set(key, now, { ttl: { value: Math.ceil((DEDUP_WINDOW_MS * 5) / 1000), unit: 'SECONDS' } });
+  } catch (err) {
+    console.error(`Launchslip: dedup marker check failed for ${key}:`, err);
+  }
+  return false;
+}
+
 /* ------------------------------------------------------------------ */
 /* UI resolver (Confluence byline item)                                */
 /* ------------------------------------------------------------------ */
@@ -315,11 +391,17 @@ function contextPageId(req) {
   return String(id);
 }
 
-resolver.define('analyse', async (req) => analysePage(contextPageId(req)));
+// Analysis plus the publish gate, so the byline can show "Blocked" / "Ready".
+resolver.define('analyse', async (req) => {
+  const analysis = await analysePage(contextPageId(req));
+  return { ...analysis, gate: computeGate(analysis.claims) };
+});
 
+// Sign-off from the byline button. Same behaviour as the Rovo action: a blocked
+// page is still signed off, and engine.signOff() posts the not-ready comment.
 resolver.define('signOff', async (req) => {
-  const { snapshot, readiness } = await signOff(contextPageId(req), req.context.accountId);
-  return { snapshot, readiness };
+  const { snapshot, readiness, gate, bannerPosted } = await signOff(contextPageId(req), req.context.accountId);
+  return { snapshot, readiness, gate, bannerPosted };
 });
 
 resolver.define('getSnapshot', async (req) => getSnapshot(contextPageId(req)));

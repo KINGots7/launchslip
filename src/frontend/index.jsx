@@ -1,7 +1,8 @@
 /**
  * Launchslip byline UI (Confluence content byline item, UI Kit).
  *
- * Shows the page's launch readiness, every feature claim with its Jira ticket,
+ * Shows a publish gate indicator (Blocked / Ready to publish) at the top, the
+ * page's launch readiness, every feature claim with its Jira ticket,
  * safer wording for claims that are not shipped, and a "Sign off" button.
  * Only @forge/react components are used (UI Kit cannot render HTML tags).
  */
@@ -11,6 +12,8 @@ import ForgeReconciler, {
   Button,
   Heading,
   Inline,
+  List,
+  ListItem,
   Lozenge,
   SectionMessage,
   Spinner,
@@ -30,6 +33,42 @@ function readinessAppearance(readiness) {
   if (readiness.counts.cut > 0) return 'removed';
   return 'moved';
 }
+
+/**
+ * Prominent publish gate indicator shown at the top of the byline popup.
+ * Blocked pages list every blocking claim (cut first, then at risk).
+ */
+const PublishGate = ({ gate }) => {
+  if (!gate) return null;
+  const ok = gate.verdict === 'ok';
+  const title = ok ? `✅ Ready to publish - ${gate.label}` : `⛔ Blocked - ${gate.label}`;
+  return (
+    <SectionMessage appearance={ok ? 'success' : 'error'} title={title}>
+      <Inline space="space.100" alignBlock="center">
+        <Lozenge appearance={ok ? 'success' : 'removed'} isBold>
+          {ok ? 'Ready to publish' : 'Blocked'}
+        </Lozenge>
+        <Text>{ok ? 'Every claim on this page has shipped.' : 'Fix or reword these claims before publishing:'}</Text>
+      </Inline>
+      {ok ? null : (
+        <List type="unordered">
+          {gate.blockers.map((b, i) => (
+            <ListItem key={`${i}-${b.text}`}>
+              <Text>
+                {`${b.label}: “${b.text}” (${b.key ? `${b.key}${b.jiraStatus ? `, ${b.jiraStatus}` : ''}` : 'no matching ticket'})`}
+              </Text>
+              {b.saferWording ? (
+                <Text>
+                  <Strong>Safer wording:</Strong> <Em>{b.saferWording}</Em>
+                </Text>
+              ) : null}
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </SectionMessage>
+  );
+};
 
 /** One claim row: status, sentence, ticket link and safer wording. */
 const ClaimRow = ({ claim }) => (
@@ -59,6 +98,8 @@ const App = () => {
   const [snapshot, setSnapshot] = useState(null);
   const [error, setError] = useState(null);
   const [signing, setSigning] = useState(false);
+  // Result of the last sign-off from this popup (gate + whether a banner was posted).
+  const [signResult, setSignResult] = useState(null);
 
   // Load the analysis and any existing sign-off when the byline popup opens.
   useEffect(() => {
@@ -76,6 +117,9 @@ const App = () => {
     try {
       const result = await invoke('signOff');
       setSnapshot(result.snapshot);
+      setSignResult(result);
+      // Sign-off re-analyses the page, so refresh the gate with the newest result.
+      if (result.gate) setAnalysis((prev) => (prev ? { ...prev, gate: result.gate } : prev));
     } catch (err) {
       setError(err.message || String(err));
     } finally {
@@ -92,9 +136,10 @@ const App = () => {
   }
   if (!analysis) return <Spinner label="Checking claims against Jira" />;
 
-  const { readiness, claims } = analysis;
+  const { readiness, claims, gate } = analysis;
   return (
     <Stack space="space.200">
+      <PublishGate gate={gate} />
       <Heading as="h3">Launchslip</Heading>
       <Text>
         <Em>If it didn't ship, don't say it.</Em>
@@ -127,6 +172,16 @@ const App = () => {
       ) : (
         <Text>Not signed off yet.</Text>
       )}
+
+      {signResult && signResult.gate && signResult.gate.verdict === 'blocked' ? (
+        <SectionMessage appearance="warning" title="Signed off, but not ready to publish">
+          <Text>
+            {signResult.bannerPosted
+              ? 'A "Not ready to publish" comment was added to this page listing the blocking claims.'
+              : 'A "Not ready to publish" comment was already added to this page in the last 2 minutes.'}
+          </Text>
+        </SectionMessage>
+      ) : null}
 
       <Inline>
         <Button appearance="primary" onClick={onSignOff} isDisabled={signing}>

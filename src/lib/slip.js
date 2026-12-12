@@ -1,8 +1,11 @@
 /**
  * slip.js - pure helpers that detect when a signed-off claim becomes untrue
- * ("slips") and propose safer wording. No Forge imports (unit-testable).
+ * ("slips"), dedup helpers for alerts/banners, and the not-ready banner HTML.
+ * No Forge imports (unit-testable).
  */
 import { RANK } from './scoring.js';
+import { saferWording } from './wording.js';
+import { escapeHtml } from './html.js';
 
 /**
  * Compare a signed-off snapshot with a ticket's new status.
@@ -28,79 +31,89 @@ export function detectSlips(snapshot, issueKey, newStatus) {
     }));
 }
 
-// Rewrites from "it exists now" phrasing to "it is coming" phrasing (at_risk).
-const SOON_REWRITES = [
-  [/\byou can now\b/gi, 'soon you will be able to'],
-  [/\byou can\b/gi, 'soon you will be able to'],
-  [/\bis now available\b/gi, 'is coming soon'],
-  [/\bare now available\b/gi, 'are coming soon'],
-  [/\bis available\b/gi, 'is coming soon'],
-  [/\bare available\b/gi, 'are coming soon'],
-  [/\bnow supports\b/gi, 'will soon support'],
-  [/\bsupports\b/gi, 'will soon support'],
-  [/\bnow lets you\b/gi, 'will soon let you'],
-  [/\blets you\b/gi, 'will soon let you'],
-  [/\bintroducing\b/gi, 'coming soon:'],
-  [/\bwe('re| are) launching\b/gi, "we're preparing to launch"],
-  [/\bships with\b/gi, 'will soon ship with'],
-  [/\bships\b/gi, 'is coming soon']
-];
+// The single safer-wording generator lives in wording.js; re-exported here so
+// existing imports (`import { saferWording } from './slip.js'`) keep working.
+export { saferWording };
 
-// Rewrites for cut features: never claim it, at most say it is on the roadmap.
-const ROADMAP_REWRITES = [
-  [/\byou can now\b/gi, 'in the future you may be able to'],
-  [/\byou can\b/gi, 'in the future you may be able to'],
-  [/\b(is|are) now available\b/gi, '$1 on our roadmap'],
-  [/\b(is|are) available\b/gi, '$1 on our roadmap'],
-  [/\bnow supports\b/gi, 'may support in future'],
-  [/\bsupports\b/gi, 'may support in future'],
-  [/\bnow lets you\b/gi, 'may in future let you'],
-  [/\blets you\b/gi, 'may in future let you'],
-  [/\bintroducing\b/gi, 'on our roadmap:'],
-  [/\bwe('re| are) launching\b/gi, "we're exploring"],
-  [/\bships with\b/gi, 'may ship with'],
-  [/\bships\b/gi, 'is on our roadmap']
-];
+/* ------------------------------------------------------------------ */
+/* Dedup helpers (pure)                                                */
+/* ------------------------------------------------------------------ */
 
-/** Apply the first matching rewrite rule (one rule keeps the output readable). */
-function applyFirst(text, rules) {
-  for (const [re, replacement] of rules) {
-    re.lastIndex = 0;
-    if (re.test(text)) {
-      re.lastIndex = 0;
-      return text.replace(re, replacement);
-    }
-  }
-  return null;
-}
+/** Default dedup window: 2 minutes. */
+export const DEDUP_WINDOW_MS = 120000;
 
-/** Upper-case the first character and make sure the sentence ends with a period. */
-function tidy(text) {
-  const t = text.replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
-  return t.charAt(0).toUpperCase() + t.slice(1) + '.';
+/**
+ * Decide whether an alert (or banner) should be skipped because an identical
+ * one was posted recently. Jira can deliver the same issue-updated event more
+ * than once, and users may click "Sign off" repeatedly.
+ *
+ * @param {number|null|undefined} lastAlertedAtMs - epoch ms of the previous alert, if any
+ * @param {number} nowMs - current epoch ms (injectable for tests)
+ * @param {number} [windowMs=120000]
+ * @returns {boolean} true when the previous alert is less than windowMs old
+ */
+export function shouldSkipAlert(lastAlertedAtMs, nowMs, windowMs = DEDUP_WINDOW_MS) {
+  const last = Number(lastAlertedAtMs);
+  if (lastAlertedAtMs === null || lastAlertedAtMs === undefined || !Number.isFinite(last)) return false;
+  const age = nowMs - last;
+  // Small negative ages (clock skew between invocations) count as "just now";
+  // a timestamp far in the future is treated as bogus so alerts are never muted forever.
+  return age < windowMs && age > -windowMs;
 }
 
 /**
- * Deterministic "safer" rewrite of a claim sentence for its current status.
- * - shipped: unchanged (the sentence is true).
- * - at_risk: "coming soon" phrasing.
- * - cut:     remove the claim, or reframe it as "on our roadmap".
+ * Forge KVS keys may only contain letters, digits and : . _ - # and spaces,
+ * so anything else (e.g. the apostrophe in "Won't Do") becomes "_".
+ */
+function kvsSafe(part) {
+  return String(part ?? '').replace(/[^a-zA-Z0-9:._#-]/g, '_');
+}
+
+/** KVS key for the slip alert dedup marker: alerted-<issue>-<page>-<from>-<to>. */
+export function alertMarkerKey(issueKey, pageId, from, to) {
+  return ['alerted', issueKey, pageId, from, to].map(kvsSafe).join('-');
+}
+
+/** KVS key for the "not ready to publish" banner dedup marker. */
+export function bannerMarkerKey(pageId) {
+  return `banner-${kvsSafe(pageId)}`;
+}
+
+/**
+ * Skip a banner only if the previous banner for the page had the SAME content
+ * and was posted inside the window. A changed set of blockers posts again.
  *
- * @param {string} claimText
- * @param {"shipped"|"at_risk"|"cut"} status
+ * @param {{at:number, html:string}|null|undefined} previous
+ * @param {string} html
+ * @param {number} nowMs
+ */
+export function shouldSkipBanner(previous, html, nowMs, windowMs = DEDUP_WINDOW_MS) {
+  return Boolean(previous && previous.html === html && shouldSkipAlert(previous.at, nowMs, windowMs));
+}
+
+/**
+ * Storage-format HTML for the "Not ready to publish" footer comment posted
+ * when a blocked page is signed off. All user text is escaped.
+ *
+ * @param {{label:string, blockers:{text:string,key:string|null,status:string,jiraStatus?:string|null,saferWording:string|null}[]}} gate
  * @returns {string}
  */
-export function saferWording(claimText, status) {
-  const text = String(claimText || '').trim();
-  if (!text || status === 'shipped') return text;
-  if (status === 'cut') {
-    const rewritten = applyFirst(text, ROADMAP_REWRITES);
-    return rewritten
-      ? tidy(rewritten)
-      : `Remove this sentence, or say: "${tidy(text).replace(/\.$/, '')}" is on our roadmap.`;
-  }
-  const rewritten = applyFirst(text, SOON_REWRITES);
-  return rewritten ? tidy(rewritten) : `Coming soon: ${tidy(text)}`;
+export function buildNotReadyBannerHtml(gate) {
+  const icon = { cut: '\u274c Cut', at_risk: '\u26a0\ufe0f At risk' };
+  const items = (gate.blockers || [])
+    .map((b) => {
+      const ticket = b.key
+        ? ` (${escapeHtml(b.key)}${b.jiraStatus ? `, ${escapeHtml(b.jiraStatus)}` : ''})`
+        : ' (no matching ticket)';
+      const safer = b.saferWording ? ` Safer wording: <em>"${escapeHtml(b.saferWording)}"</em>` : '';
+      return `<li>${icon[b.status] || icon.at_risk}: <em>"${escapeHtml(b.text)}"</em>${ticket}.${safer}</li>`;
+    })
+    .join('');
+  return (
+    `<p><strong>\u26d4 Not ready to publish</strong> - ${escapeHtml(gate.label)}. ` +
+    'Launchslip signed off this page, but these claims are not shipped yet:</p>' +
+    `<ul>${items}</ul>`
+  );
 }
 
 /**

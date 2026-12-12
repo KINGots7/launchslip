@@ -45,6 +45,21 @@ modules:
         Won't Do).
 
 
+        If the user asks "Ready to publish?" (or whether the page can go out),
+        use the publish-gate action. Present the verdict first, exactly as the
+        message field says (for example "⛔ Blocked: 8 of 10 claims shipped" or
+        "✅ Ready to publish: 10 of 10 claims shipped"). Then, if blocked, show
+        a markdown table of the blockers with columns: Status (❌ Cut first,
+        then ⚠️ At risk), Exact sentence, Ticket, Jira status, Safer wording.
+        A page is ready only when every claim has shipped.
+
+
+        When signing off, if the sign-off result has gate.verdict "blocked",
+        say clearly that the page was signed off but is NOT ready to publish,
+        show the same blocker table, and mention that a "Not ready to publish"
+        comment was added to the page.
+
+
         If the user asks "Can I say ...?" about a single sentence, use the
         can-i-say action and answer with the verdict ("Yes, shipped",
         "Not yet" or "No, cut"), the ticket key and status, and safer wording
@@ -54,12 +69,14 @@ modules:
         - Check my launch page
         - Can I say we support SSO?
         - Sign off my launch page
+        - Ready to publish?
       actions:
         - check-page
         - extract-claims
         - can-i-say
         - sign-off
         - suggest-wording
+        - publish-gate
   action:
     - key: check-page
       name: Check launch page
@@ -129,6 +146,21 @@ modules:
           type: string
           required: true
           description: One of shipped, at_risk or cut.
+    - key: publish-gate
+      name: Ready to publish
+      function: publish-gate-fn
+      actionVerb: GET
+      description: >
+        Publish gate for a Confluence page or blog post. Verdict is ok only if
+        every claim has shipped, else blocked, with an "X of Y claims shipped"
+        label and the blocking claims (cut, then at risk) with exact sentences
+        and safer wording.
+      inputs:
+        pageId:
+          title: Page ID
+          type: string
+          required: true
+          description: The numeric Confluence page or blog post ID, or its URL.
   trigger:
     - key: slip-trigger
       function: on-issue-updated
@@ -152,6 +184,8 @@ modules:
       handler: index.signOffAction
     - key: suggest-wording-fn
       handler: index.suggestWording
+    - key: publish-gate-fn
+      handler: index.publishGate
     - key: on-issue-updated
       handler: index.onIssueUpdated
     - key: resolver

@@ -5,6 +5,8 @@
  *   snapshot-<pageId>  -> { pageId, title, type, signedOffBy, signedOffAt,
  *                           claims:[{id,text,key,status,statusName}] }
  *   issue-<ISSUEKEY>   -> [pageId, ...]   (reverse index used by the trigger)
+ *   banner-<pageId>    -> { at, html }    (dedup for the "Not ready to publish"
+ *                                          comment; expires via KVS TTL)
  *
  * KVS is scoped per installation, and the Jira trigger runs in a different
  * installation (Jira) than sign-off (Confluence). So sign-off ALSO mirrors the
@@ -14,9 +16,16 @@
  */
 import { kvs } from '@forge/kvs';
 import { extractClaims, confidence } from './claims.js';
-import { classifyIssueDetailed, readiness } from './scoring.js';
-import { saferWording, mergeSignoffProperty } from './slip.js';
-import { getPage } from './confluence.js';
+import { classifyIssueDetailed, readiness, publishGate } from './scoring.js';
+import {
+  saferWording,
+  mergeSignoffProperty,
+  bannerMarkerKey,
+  shouldSkipBanner,
+  buildNotReadyBannerHtml,
+  DEDUP_WINDOW_MS
+} from './slip.js';
+import { getPage, addPageFooterComment } from './confluence.js';
 import { searchIssues, getRecentIssues, getSignoffProperty, setSignoffProperty } from './jira.js';
 
 // Below this confidence a candidate ticket is not linked to the claim.
@@ -189,5 +198,43 @@ export async function signOff(pageId, accountId) {
     }
   }
 
-  return { snapshot, readiness: analysis.readiness };
+  // Publish gate: sign-off is still recorded for a blocked page (so slip
+  // alerts work), but the page gets a visible "Not ready to publish" comment.
+  const gate = publishGate(analysis.claims);
+  const bannerPosted = gate.verdict === 'blocked' ? await postNotReadyBanner(snapshot, gate) : false;
+
+  return { snapshot, readiness: analysis.readiness, gate, bannerPosted };
+}
+
+/**
+ * Post the "Not ready to publish" footer comment for a blocked page, unless the
+ * identical banner was posted for this page within the last 2 minutes.
+ *
+ * Note on actually *blocking* publishing: as far as we know Forge has no
+ * supported hook that can veto a Confluence publish - page events such as
+ * avi:confluence:updated:page fire after the content is already published.
+ * So Launchslip warns (byline indicator, Rovo verdict, this comment) instead.
+ *
+ * Never throws: a failed banner must not fail the sign-off itself.
+ * @returns {Promise<boolean>} true if a comment was posted
+ */
+async function postNotReadyBanner(snapshot, gate) {
+  try {
+    const html = buildNotReadyBannerHtml(gate);
+    const key = bannerMarkerKey(snapshot.pageId);
+    const now = Date.now();
+    const previous = await kvs.get(key);
+    if (shouldSkipBanner(previous, html, now)) {
+      console.log(`LAUNCHSLIP_BANNER_DEDUP_SKIP page=${snapshot.pageId}`);
+      return false;
+    }
+    await addPageFooterComment(snapshot.pageId, html, snapshot.type || 'page');
+    // TTL lets KVS clean the marker up; we still compare the timestamp because
+    // TTL expiry is not guaranteed to be exact.
+    await kvs.set(key, { at: now, html }, { ttl: { value: Math.ceil((DEDUP_WINDOW_MS * 5) / 1000), unit: 'SECONDS' } });
+    return true;
+  } catch (err) {
+    console.error(`Launchslip: failed to post not-ready banner on page ${snapshot.pageId}:`, err);
+    return false;
+  }
 }

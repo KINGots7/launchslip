@@ -88,11 +88,5 @@ export async function addPageFooterComment(pageId, html, type = 'page') {
   return res.json();
 }
 
-/** Escape text so it can be embedded safely in storage-format HTML. */
-export function escapeHtml(text) {
-  return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+// escapeHtml lives in a pure module (html.js) so unit tests can use it; re-exported here.
+export { escapeHtml } from './html.js';
