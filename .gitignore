@@ -2,3 +2,6 @@ node_modules/
 .idea/
 
 /.forge/
+
+# Demo-reset web trigger shared secret (scripts/reset.mjs)
+.reset-secret

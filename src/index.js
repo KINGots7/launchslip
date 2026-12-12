@@ -5,6 +5,7 @@
  *                    publishGate
  *  - Jira trigger:   onIssueUpdated (avi:jira:updated:issue)
  *  - UI resolver:    handler (used by the Confluence byline item)
+ *  - Web trigger:    resetDemo (demo reset, secret-protected - see reset.js)
  *  - Teamwork Graph: owner / team / related work for at-risk and cut claims,
  *                    added to the byline 'analyse' result and the check-page
  *                    action only (never sign-off, publish gate or the trigger).
@@ -526,3 +527,6 @@ function requireHash(req) {
 }
 
 export const handler = resolver.getDefinitions();
+
+// Demo-reset web trigger (manifest: webtrigger "reset" -> reset-fn).
+export { resetDemo } from './reset.js';

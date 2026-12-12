@@ -191,6 +191,13 @@ modules:
       function: on-issue-updated
       events:
         - avi:jira:updated:issue
+  # Demo-reset helper (src/reset.js). Protected by the x-reset-secret header,
+  # compared with the encrypted LAUNCHSLIP_RESET_SECRET environment variable.
+  webtrigger:
+    - key: reset
+      function: reset-fn
+      response:
+        type: dynamic
   confluence:contentBylineItem:
     - key: launchslip-byline
       title: Launchslip
@@ -215,6 +222,8 @@ modules:
       handler: index.onIssueUpdated
     - key: resolver
       handler: index.handler
+    - key: reset-fn
+      handler: index.resetDemo
 resources:
   - key: main
     path: src/frontend/index.jsx

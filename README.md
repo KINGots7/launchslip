@@ -184,6 +184,24 @@ node scripts/reset.mjs <PAGE_ID> LAUNCH-2
 
 `reset.mjs` deletes footer comments on the page that contain "Launchslip slip alert" or "Not ready to publish", plus Jira comments on the issue that contain "Launchslip". It prints how many it deleted.
 
+Comments the **app** wrote on the Jira issue usually can't be deleted with your API token (Jira answers 400). That's not fatal. `reset.mjs` then calls the **`reset` web trigger** (`src/reset.js`), which runs as the app and:
+
+- deletes only the app's own comments on the issue (author = the app's account, text contains "Launchslip"). It never deletes anyone else's comments.
+- clears the page's writer overrides in storage (`dismissed-<pageId>` and `links-<pageId>`, which hold "Not a claim" and "Link ticket").
+- **keeps** the sign-off snapshot, the issue index and the Jira sign-off property.
+
+Then it calls the trigger again with `status=1` (read-only) and prints the remaining overrides so you can check the reset worked.
+
+One-time setup: the trigger needs a shared secret. Without one, every request gets a 401.
+
+```bash
+forge variables set --encrypt -e production LAUNCHSLIP_RESET_SECRET <long-random-value>
+forge deploy -e production                      # variables take effect on deploy
+echo '<same-value>' > .reset-secret             # gitignored; or export LAUNCHSLIP_RESET_SECRET
+```
+
+The script sends the secret in the `x-reset-secret` header. To find the trigger URL, it uses `LAUNCHSLIP_RESET_URL` if set. Otherwise it runs `forge webtrigger create -f reset -s <site> -p confluence -e production`. Query parameters: `issueKey` (e.g. `LAUNCH-2`), `pageId` (numeric) and optionally `status=1`.
+
 Then sign off again so the snapshot is fresh: press **Sign off** in the byline, or ask the agent *"Sign off my launch page"*. Because the seeded page is not 100% shipped, sign-off also posts a **⛔ Not ready to publish** comment (see [Publish gate](#publish-gate)).
 
 ### Recording
