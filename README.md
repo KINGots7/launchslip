@@ -56,6 +56,80 @@ flowchart LR
 | `src/index.js` | Rovo actions, Jira trigger, UI resolver |
 | `src/frontend/index.jsx` | Confluence byline UI (UI Kit) |
 
+## Try it without a terminal
+
+### Install
+
+1. Open the app's installation link: **INSTALL_LINK_HERE**
+2. Install into **Confluence first** (required).
+3. From the same install screen (or later from **Settings > Apps > Manage apps** in Jira), connect **Jira** on the same site.
+
+It is **one shared installation**: one app, one Rovo agent and shared storage across Confluence and Jira.
+
+### 1. Create the demo Jira tickets
+
+Create a Jira project with key **`LAUNCH`** (a team-managed Kanban project works well). Create these work items **in this order** so the keys match `LAUNCH-1` … `LAUNCH-12`, then move each one to its target status:
+
+| Key | Summary | Target status |
+| --- | --- | --- |
+| LAUNCH-1 | Export reports to PDF | Done |
+| LAUNCH-2 | Single sign-on (SSO) with Okta | Done |
+| LAUNCH-3 | Dark mode for dashboards | Done |
+| LAUNCH-4 | Bulk CSV import | In Progress |
+| LAUNCH-5 | Slack notifications | Done |
+| LAUNCH-6 | Two-factor authentication | Done |
+| LAUNCH-7 | Offline mode for mobile app | To Do |
+| LAUNCH-8 | Custom domains | In Progress |
+| LAUNCH-9 | AI summaries for weekly reports | In Progress |
+| LAUNCH-10 | Audit log export | Done |
+| LAUNCH-11 | Public API rate limit increase | To Do |
+| LAUNCH-12 | Team templates library | To Do |
+
+### 2. Add a "Won't Do" status
+
+To demo a slip you need a cut status. Open the **LAUNCH** board > **⋯ > Board settings** (or **Project settings > Board**) > **Columns and statuses**, create a status named **Won't Do**, and put it in the **Done** column (status category *Done*). Launchslip treats *Won't Do* as **cut**.
+
+### 3. Create the launch page
+
+Create a new Confluence page titled **`Launch: Spring 2027 release`** and paste this text (use a bulleted list for the "What's new" items):
+
+```markdown
+Spring 2027 is here: you can now export reports to PDF. Single sign-on (SSO) with Okta is now available on every plan.
+
+We're so excited to finally share this with you!
+
+## What's new
+
+- Dark mode for dashboards is now available.
+- Bulk CSV import lets you bring in thousands of records at once.
+- You can now get Slack notifications when a report changes.
+- Two-factor authentication now protects every account.
+- Custom domains are now supported for your workspace.
+- AI summaries for weekly reports are now available.
+- The mobile app now supports offline mode.
+- You can export the audit log with one click.
+
+Thank you to all our beta testers. Stay tuned for more! Have questions? Talk to us.
+```
+
+Publish the page, then click **Launchslip** in the page byline (or ask the Rovo agent *"Ready to publish?"*). In the byline you can mark a sentence as **Not a claim** (excluded from the score, with **Undo** under *Dismissed (n)*) or **Link ticket** to pin a claim to a specific issue key.
+
+## Use from Claude or any MCP client
+
+Launchslip exposes three tools over the Forge MCP server: **`check-page`**, **`can-i-say`** and **`publish-gate`** (`pageId` accepts a Confluence page URL or numeric ID).
+
+- **Endpoint:** `https://mcp.atlassian.com/forge/5801b456-a1b5-4f75-a3be-8b3ea43defdd`
+- **Step 1 (admin, once):** an org/site admin must enable external MCP exposure for the app: **Atlassian Administration > Apps > Sites > (your site) > Connected apps > Launchslip**, then turn on its tools.
+- **Step 2:** add the URL as a remote MCP server in Claude, either **Settings > Connectors > Add custom connector**, or from Claude Code:
+
+  ```bash
+  claude mcp add --transport http launchslip https://mcp.atlassian.com/forge/5801b456-a1b5-4f75-a3be-8b3ea43defdd
+  ```
+
+- **Step 3:** complete the OAuth consent and pick your site.
+
+Tools run with **the user's own permissions**: you only see pages and Jira issues you can already see. The same tools are also available to **custom agents in Rovo Studio**.
+
 ## Setup
 
 Requirements: Node 20+, the [Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/), and a Confluence + Jira Cloud site with Rovo enabled.
@@ -139,9 +213,9 @@ A page is **ready to publish** only when every claim has shipped. Anything else 
 
 **Alert dedup:** Jira can deliver the same issue-updated event more than once. Before posting, the trigger checks a KVS marker (`alerted-<issue>-<page>-<from>-<to>`) and skips any alert identical to one posted in the last 2 minutes. It logs `LAUNCHSLIP_DEDUP_SKIP` when it does.
 
-## Two "Launchslip" agents in Rovo
+## One shared installation (Confluence + Jira)
 
-Rovo lists one **Launchslip** agent for each product installation, so you will see two: one from Confluence and one from Jira. The app has to be installed in both products because the `avi:jira:updated:issue` trigger only runs from the Jira installation. Either agent works. They run the same actions against the same site.
+The manifest declares `app.compatibility` with Confluence **required** and Jira **optional**. Confluence and Jira therefore share **one** installation: one install ID, one Launchslip agent in Rovo, and one shared storage (KVS). Add Jira to that installation so the `avi:jira:updated:issue` slip trigger runs. Sign-off is still mirrored to the `launchslip-signoff` issue property, so older separate installations keep working too.
 
 ## Verified end to end
 
@@ -157,11 +231,19 @@ Tested on a Forge demo site:
 npm test
 ```
 
-The tests use `node:test` and cover claim extraction, confidence, classification, readiness weights, the publish gate, slip detection (a harmless move raises no alert, Won't Do does), alert/banner dedup, the not-ready banner HTML and safer wording (many sentence shapes, at risk and cut). They have no Forge dependencies.
+The tests use `node:test` and cover claim extraction, the Jira project-level permission filter (fail closed), confidence, classification, readiness weights, the publish gate, slip detection (a harmless move raises no alert, Won't Do does), alert/banner dedup, the not-ready banner HTML and safer wording (many sentence shapes, at risk and cut). They have no Forge dependencies.
 
-## Security notes
+## Security model
 
-- Product APIs are called with `asApp()` so the Jira trigger works without a user. Before reading a page, the Rovo actions check that the requesting user can view it, using Confluence's content permission check. The byline only runs on pages the user is already viewing.
+Launchslip only shows a person the Jira tickets they are allowed to browse.
+
+- **Who is asking:** every user-facing entry point (all Rovo actions and the byline resolver) works out the caller's `accountId` and passes it down as a `viewer`. If the Rovo actions can't identify the caller, they fail closed with an error.
+- **Jira lookups are asUser first:** ticket search, the recent-issues fallback and fetching an issue by key are tried with `api.asUser()` first, so Jira applies the user's own permissions.
+- **Permission-checked fallback:** if `asUser` is unavailable (it throws, for example because there is no user context or consent is needed, or Jira returns 401/403), Launchslip fetches as the app. It then keeps only the issues in projects the viewer may browse. Each distinct project (the part of the issue key before `-`) is checked once per request with `GET /rest/api/3/user/viewissue/search?projectKey=<KEY>&accountId=<viewer>&maxResults=1`, called as the app. The viewer is allowed if the returned list contains their `accountId`. This needs only the "Browse users and groups" permission and the `read:jira-user` scope. (`POST /rest/api/3/permissions/check` isn't used because it needs "Administer Jira" to check other users, so apps get 403.)
+- **Project-level only in the fallback:** the fallback checks whether the viewer can browse the *project*. It does **not** evaluate issue-level security schemes, so an issue hidden by an issue security level inside a project the viewer can browse could still be matched. The asUser path does respect issue security, because Jira applies the user's full permissions.
+- **Fail closed:** with no `accountId`, no tickets are returned. If a project check fails (non-2xx, error or malformed response), that project's tickets are dropped. Claims whose tickets are hidden are simply unmatched (at risk), and nothing hints that hidden tickets exist.
+- **asApp is used only for:** the `avi:jira:updated:issue` trigger (issue fetch and slip comments, with no user involved), the `launchslip-signoff` issue property reads and writes, and the per-project browse check itself. Confluence pages are read as the app, but only after Confluence's content permission check confirms the user can view the page. The byline only runs on pages the user is already viewing.
+- Logs show which path was used (`LAUNCHSLIP_JIRA_AUTH path=asUser|checked|denied`). They never include ticket content or secrets.
 - The app requests only the scopes it needs. Data is stored in Forge KVS inside the app's own storage.
 
 ## Codegeist 2026

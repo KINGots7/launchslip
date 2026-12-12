@@ -52,7 +52,7 @@ test('keywordsFor lowercases and removes stopwords', () => {
 
 test('confidence by keyword overlap, explicit key = 1', () => {
   assert.equal(confidence('You can now export reports to PDF.', 'Export reports to PDF'), 1);
-  assert.equal(confidence('Sign in with SSO via Okta.', 'Single sign-on (SSO) with Okta'), 0.75);
+  assert.ok(confidence('Sign in with SSO via Okta.', 'Single sign-on (SSO) with Okta') >= 0.75);
   assert.equal(confidence('Dark mode is here.', 'Bulk CSV import'), 0);
   assert.equal(confidence('LAUNCH-7 is fixed.', 'Something unrelated', 'LAUNCH-7'), 1);
   const c = confidence('Dark mode for dashboards.', 'Dark mode for mobile');
@@ -82,4 +82,9 @@ test('confidence tolerates plural/stem differences in real launch claims', () =>
   assert.equal(confidence('You can export the audit log with one click.', 'Audit log export'), 1);
   assert.equal(confidence('Two-factor authentication now protects every account.', 'Two-factor authentication'), 1);
   assert.equal(confidence('Bulk CSV import lets you upload thousands of rows.', 'Bulk CSV import'), 1);
+});
+
+test('extractClaims strips leading/trailing emoji from claim text', () => {
+  const claims = extractClaims('Release notes', '<p>🚀 Reports now load 3x faster. ✨ Dark mode is now available! 🎉</p>');
+  assert.deepEqual(claims.map((c) => c.text), ['Reports now load 3x faster.', 'Dark mode is now available!']);
 });

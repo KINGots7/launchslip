@@ -5,6 +5,8 @@
  *   snapshot-<pageId>  -> { pageId, title, type, signedOffBy, signedOffAt,
  *                           claims:[{id,text,key,status,statusName}] }
  *   issue-<ISSUEKEY>   -> [pageId, ...]   (reverse index used by the trigger)
+ *   dismissed-<pageId> -> [claimHash, ...]  ("Not a claim" in the byline)
+ *   links-<pageId>     -> { claimHash: "KEY" } ("Link ticket" in the byline)
  *   banner-<pageId>    -> { at, html }    (dedup for the "Not ready to publish"
  *                                          comment; expires via KVS TTL)
  *
@@ -13,6 +15,12 @@
  * per-issue data onto each linked Jira issue as the `launchslip-signoff`
  * entity property: { pages: { "<pageId>": { title, type, signedOffBy,
  * signedOffAt, claims:[...] } } } - claims limited to that issue key.
+ *
+ * Jira visibility: every function that reads Jira on behalf of a person takes a
+ * `viewer` ({ accountId }) and passes it to jira.js, which only returns issues
+ * that person may browse (asUser first, permission-checked asApp fallback, fail
+ * closed). Claims whose tickets are hidden simply come back unmatched (at
+ * risk) - we never reveal that a hidden ticket exists.
  */
 import { kvs } from '@forge/kvs';
 import { extractClaims, confidence } from './claims.js';
@@ -26,13 +34,77 @@ import {
   DEDUP_WINDOW_MS
 } from './slip.js';
 import { getPage, addPageFooterComment } from './confluence.js';
-import { searchIssues, getRecentIssues, getSignoffProperty, setSignoffProperty } from './jira.js';
+import { searchIssues, getRecentIssues, getSignoffProperty, setSignoffProperty, getIssueForViewer } from './jira.js';
+import { applyOverrides, addDismissed, removeDismissed, normaliseIssueKey } from './overrides.js';
 
 // Below this confidence a candidate ticket is not linked to the claim.
 export const MIN_CONFIDENCE = 0.34;
 
 const snapshotKey = (pageId) => `snapshot-${pageId}`;
 const indexKey = (issueKey) => `issue-${issueKey}`;
+const dismissedKey = (pageId) => `dismissed-${pageId}`;
+const linksKey = (pageId) => `links-${pageId}`;
+
+/** Read the writer's per-page overrides (dismissed claims and manual links). */
+export async function getOverrides(pageId) {
+  const [dismissed, links] = await Promise.all([kvs.get(dismissedKey(pageId)), kvs.get(linksKey(pageId))]);
+  return { dismissed: dismissed || [], links: links || {} };
+}
+
+/** Mark a claim (by hash) as "Not a claim" for a page. Caller checks page access. */
+export async function dismissClaim(pageId, hash) {
+  const { dismissed } = await getOverrides(pageId);
+  await kvs.set(dismissedKey(pageId), addDismissed(dismissed, String(hash)));
+  return { ok: true };
+}
+
+/** Undo "Not a claim". */
+export async function undismissClaim(pageId, hash) {
+  const { dismissed } = await getOverrides(pageId);
+  await kvs.set(dismissedKey(pageId), removeDismissed(dismissed, String(hash)));
+  return { ok: true };
+}
+
+/**
+ * Manually link a claim to an issue key. The key must exist AND be visible to
+ * the viewer (checked via getIssueForViewer), otherwise an error is thrown.
+ * An empty key removes the manual link.
+ */
+export async function linkTicket(pageId, hash, rawKey, viewer) {
+  const { links } = await getOverrides(pageId);
+  const next = { ...links };
+  if (!String(rawKey || '').trim()) {
+    delete next[hash];
+    await kvs.set(linksKey(pageId), next);
+    return { ok: true, key: null };
+  }
+  const key = normaliseIssueKey(rawKey);
+  if (!key) throw new Error(`"${rawKey}" is not a valid Jira issue key (expected something like LAUNCH-3).`);
+  const issue = await getIssueForViewer(key, viewer).catch(() => null);
+  if (!issue) throw new Error(`Issue ${key} was not found, or you do not have permission to view it.`);
+  next[hash] = key;
+  await kvs.set(linksKey(pageId), next);
+  return { ok: true, key };
+}
+
+/**
+ * Build a match object for a manually linked key, re-reading the issue with
+ * the viewer's permissions. Returns null if the viewer can no longer see it.
+ */
+async function manualMatch(key, viewer) {
+  const issue = await getIssueForViewer(key, viewer).catch(() => null);
+  if (!issue) return null;
+  const detail = classifyIssueDetailed(issue);
+  return {
+    key: issue.key,
+    summary: issue.summary,
+    status: detail.status,
+    statusName: issue.statusName,
+    overdue: detail.overdue,
+    confidence: 1,
+    manual: true
+  };
+}
 
 /**
  * Create a per-request cache for the "recent issues" fallback. Pass the same
@@ -44,10 +116,14 @@ export function createMatchContext() {
   return { recentIssues: null };
 }
 
-/** Lazily fetch (once per context) the recently updated issues. Never throws. */
-function recentIssuesFor(ctx) {
+/**
+ * Lazily fetch (once per context) the recently updated issues the viewer may
+ * see. Never throws. A match context must only be shared between calls for the
+ * SAME viewer, otherwise one user's issue list could leak into another's.
+ */
+function recentIssuesFor(ctx, viewer) {
   if (!ctx.recentIssues) {
-    ctx.recentIssues = getRecentIssues().catch((err) => {
+    ctx.recentIssues = getRecentIssues(viewer).catch((err) => {
       // The fallback is best-effort: if it fails we still have text-search results.
       console.error('Launchslip: recent-issues fallback search failed:', err);
       return [];
@@ -63,12 +139,14 @@ function recentIssuesFor(ctx) {
  * de-duplicated by issue key, and the best one at/above MIN_CONFIDENCE wins.
  *
  * @param {string} claimText
- * @param {object} [ctx] - from createMatchContext(); share it across calls to
- *                         avoid re-fetching the fallback list.
+ * @param {{accountId?:string}} viewer - the person the result is shown to;
+ *                         only issues they may browse are considered.
+ * @param {object} [ctx] - from createMatchContext(); share it across calls for
+ *                         the same viewer to avoid re-fetching the fallback list.
  * @returns {Promise<{match:object|null, candidates:object[]}>}
  */
-export async function matchClaim(claimText, ctx = createMatchContext()) {
-  const [searched, recent] = await Promise.all([searchIssues(claimText), recentIssuesFor(ctx)]);
+export async function matchClaim(claimText, viewer, ctx = createMatchContext()) {
+  const [searched, recent] = await Promise.all([searchIssues(claimText, viewer), recentIssuesFor(ctx, viewer)]);
 
   // Text-search results go first so that, on equal confidence, they win the
   // (stable) sort below. Dedupe by key.
@@ -102,17 +180,26 @@ export async function matchClaim(claimText, ctx = createMatchContext()) {
 
 /**
  * Analyse a page: extract claims, link each to a ticket, compute readiness.
+ * Callers must already have checked that the viewer can read the page.
+ *
+ * @param {string} pageId
+ * @param {{accountId?:string}} viewer - only Jira issues this person may browse are used
  */
-export async function analysePage(pageId) {
+export async function analysePage(pageId, viewer) {
   const page = await getPage(pageId);
-  const extracted = extractClaims(page.title, page.body);
+  // Writer overrides: dismissed claims are dropped from scoring, gate and
+  // sign-off; manual links replace automatic matching.
+  const overrides = await getOverrides(page.id || pageId);
+  const { active: extracted, dismissed } = applyOverrides(extractClaims(page.title, page.body), overrides);
   // One shared cache per analysis: the fallback issue list is fetched once.
   const ctx = createMatchContext();
 
   // Match claims in parallel; each claim makes at most a few small requests.
   const claims = await Promise.all(
     extracted.map(async (claim) => {
-      const { match, candidates } = await matchClaim(claim.text, ctx);
+      const { match, candidates } = claim.manualKey
+        ? { match: await manualMatch(claim.manualKey, viewer), candidates: [] }
+        : await matchClaim(claim.text, viewer, ctx);
       // Unmatched claims are treated as at risk: we cannot prove they shipped.
       const status = match ? match.status : 'at_risk';
       return {
@@ -131,6 +218,7 @@ export async function analysePage(pageId) {
     type: page.type,
     url: page.url,
     claims,
+    dismissed: dismissed.map((c) => ({ hash: c.hash, text: c.text })),
     readiness: readiness(claims)
   };
 }
@@ -153,9 +241,16 @@ export async function pagesForIssue(issueKey) {
 /**
  * Sign off a page: freeze the current claim -> ticket links and statuses so
  * future slips can be detected, and update the issue -> pages index.
+ *
+ * The analysis runs with the signing user's Jira visibility, so the snapshot
+ * (and the issue properties written below) only link tickets they can see.
+ *
+ * @param {string} pageId
+ * @param {{accountId?:string}} viewer - the signing user
  */
-export async function signOff(pageId, accountId) {
-  const analysis = await analysePage(pageId);
+export async function signOff(pageId, viewer) {
+  const accountId = viewer?.accountId || null;
+  const analysis = await analysePage(pageId, viewer);
   const previous = await getSnapshot(analysis.pageId);
 
   const snapshot = {
@@ -185,8 +280,8 @@ export async function signOff(pageId, accountId) {
     else await kvs.delete(indexKey(key));
   }
 
-  // Mirror to Jira issue properties so the Jira-installation trigger can see
-  // the sign-off. Read-modify-write so other pages quoting the same issue are
+  // Mirror to Jira issue properties (asApp: app bookkeeping data) so the
+  // issue trigger can find this page from the issue. Read-modify-write so other pages quoting the same issue are
   // kept. Keys dropped since the last sign-off get this page removed.
   for (const key of new Set([...newKeys, ...oldKeys])) {
     try {

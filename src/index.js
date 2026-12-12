@@ -5,6 +5,11 @@
  *                    publishGate
  *  - Jira trigger:   onIssueUpdated (avi:jira:updated:issue)
  *  - UI resolver:    handler (used by the Confluence byline item)
+ *
+ * Jira visibility: every user-facing entry point builds a `viewer`
+ * ({ accountId }) for the calling user and passes it down to the engine, so
+ * only Jira issues that user may browse are ever shown (see lib/jira.js).
+ * Entry points that cannot identify the user fail closed.
  */
 import * as ResolverPkg from '@forge/resolver';
 import { kvs } from '@forge/kvs';
@@ -26,7 +31,10 @@ import {
   signOff,
   getSnapshot,
   saveSnapshot,
-  pagesForIssue
+  pagesForIssue,
+  dismissClaim,
+  undismissClaim,
+  linkTicket
 } from './lib/engine.js';
 
 /**
@@ -56,9 +64,20 @@ function actorFrom(payload, context) {
 }
 
 /**
+ * Build the `viewer` for a Rovo action, or fail closed if the caller is unknown.
+ * Without an accountId we cannot prove what the caller may see in Jira.
+ */
+function requireViewer(payload, context) {
+  const accountId = actorFrom(payload, context);
+  if (!accountId) throw new Error('Could not identify the requesting user, so Launchslip cannot check Jira for you.');
+  return { accountId };
+}
+
+/**
  * Resolve a page id from a Rovo payload (input, URL, or the page the user is
  * currently looking at) and verify the user may read it. The app reads pages
  * with asApp(), so this check stops users from reading pages they cannot see.
+ * Also returns the `viewer` used to limit Jira lookups to what the user can see.
  */
 async function authorisedPageId(payload, context) {
   const raw = payload?.pageId || payload?.context?.confluence?.contentId;
@@ -68,7 +87,7 @@ async function authorisedPageId(payload, context) {
   if (!(await userCanReadPage(pageId, accountId))) {
     throw new Error(`You do not have permission to view page ${pageId} (or it does not exist).`);
   }
-  return { pageId, accountId };
+  return { pageId, accountId, viewer: { accountId } };
 }
 
 /** Wrap a Rovo action so failures become a readable message instead of a crash. */
@@ -90,6 +109,7 @@ function summarise(analysis) {
     pageId: analysis.pageId,
     title: analysis.title,
     readiness: { score, percent, passes, counts },
+    dismissedByWriter: (analysis.dismissed || []).map((d) => d.text),
     formula: 'readiness = sum(w*s)/sum(w); w = 2 for headline claims (title/first paragraph) else 1; s = 1 shipped, 0.5 at risk, 0 cut. Passes only at 100% with no cut claims.',
     claims: analysis.claims.map((c) => ({
       id: c.id,
@@ -102,6 +122,7 @@ function summarise(analysis) {
       jiraStatus: c.match ? c.match.statusName : null,
       overdue: c.match ? c.match.overdue : false,
       confidence: c.match ? c.match.confidence : 0,
+      manualLink: Boolean(c.match && c.match.manual),
       lowConfidence: !c.match || c.match.confidence < 0.67,
       otherCandidates: c.candidates.filter((x) => !c.match || x.key !== c.match.key).map((x) => `${x.key} (${x.summary}, ${x.confidence})`),
       saferWording: c.saferWording
@@ -115,8 +136,8 @@ function summarise(analysis) {
 
 /** Analyse a page: per-claim status, linked ticket, readiness and safer wording. */
 export const checkPage = rovoAction(async (payload, context) => {
-  const { pageId } = await authorisedPageId(payload, context);
-  return summarise(await analysePage(pageId));
+  const { pageId, viewer } = await authorisedPageId(payload, context);
+  return summarise(await analysePage(pageId, viewer));
 });
 
 /** Only list the claims (no Jira lookups). */
@@ -126,11 +147,25 @@ export const extractClaimsAction = rovoAction(async (payload, context) => {
   return { pageId, title: page.title, claims: extractClaims(page.title, page.body) };
 });
 
-/** "Can I say X?" - find the best ticket for a single sentence and give a verdict. */
-export const canISay = rovoAction(async (payload) => {
-  const claim = String(payload.claim || '').trim();
+/**
+ * "Can I say X?" - find the best ticket for a single sentence and give a verdict.
+ * Fails closed when the caller cannot be identified.
+ */
+export const canISay = rovoAction(async (payload, context) => {
+  const viewer = requireViewer(payload, context);
+  return canISayFor(payload.claim, viewer);
+});
+
+/**
+ * Shared "Can I say" logic.
+ * Only tickets the viewer may browse are considered; if every candidate is
+ * hidden the claim is simply unmatched ("Not yet"), without hinting that
+ * hidden tickets exist.
+ */
+async function canISayFor(rawClaim, viewer) {
+  const claim = String(rawClaim || '').trim();
   if (!claim) throw new Error('Please provide the sentence (claim) you want to check.');
-  const { match, candidates } = await matchClaim(claim);
+  const { match, candidates } = await matchClaim(claim, viewer);
   const verdicts = { shipped: 'Yes, shipped', at_risk: 'Not yet', cut: 'No, cut' };
   if (!match) {
     return {
@@ -151,7 +186,7 @@ export const canISay = rovoAction(async (payload) => {
     confidence: match.confidence,
     saferWording: match.status === 'shipped' ? null : saferWording(claim, match.status)
   };
-});
+}
 
 /**
  * Sign off a page: freeze claims so later slips trigger alerts.
@@ -159,8 +194,8 @@ export const canISay = rovoAction(async (payload) => {
  * "Not ready to publish" footer comment; the gate is returned for the agent.
  */
 export const signOffAction = rovoAction(async (payload, context) => {
-  const { pageId, accountId } = await authorisedPageId(payload, context);
-  const { snapshot, readiness, gate, bannerPosted } = await signOff(pageId, accountId);
+  const { pageId, viewer } = await authorisedPageId(payload, context);
+  const { snapshot, readiness, gate, bannerPosted } = await signOff(pageId, viewer);
   const watching = 'Launchslip will comment on the page and the ticket if any linked ticket slips.';
   return {
     pageId: snapshot.pageId,
@@ -184,16 +219,17 @@ export const signOffAction = rovoAction(async (payload, context) => {
  * page is shipped; otherwise lists the blocking claims (cut first, then at risk).
  */
 export const publishGate = rovoAction(async (payload, context) => {
-  const { pageId } = await authorisedPageId(payload, context);
-  return gateResult(pageId);
+  const { pageId, viewer } = await authorisedPageId(payload, context);
+  return gateResult(pageId, viewer);
 });
 
 /**
  * Shared publish gate logic (used by the publish-gate action).
- * Callers are responsible for any authorisation check.
+ * Callers are responsible for the page authorisation check; `viewer` limits
+ * the Jira lookups to issues the caller may browse.
  */
-async function gateResult(pageId) {
-  const analysis = await analysePage(pageId);
+async function gateResult(pageId, viewer) {
+  const analysis = await analysePage(pageId, viewer);
   const gate = computeGate(analysis.claims);
   return {
     pageId: analysis.pageId,
@@ -204,8 +240,12 @@ async function gateResult(pageId) {
   };
 }
 
-/** Deterministic safer wording for a claim given a status. */
-export const suggestWording = rovoAction(async (payload) => {
+/**
+ * Deterministic safer wording for a claim given a status. It does not read
+ * Jira, but like every other action it fails closed for an unknown caller.
+ */
+export const suggestWording = rovoAction(async (payload, context) => {
+  requireViewer(payload, context);
   const claim = String(payload.claim || '').trim();
   const status = ['shipped', 'at_risk', 'cut'].includes(payload.status) ? payload.status : 'at_risk';
   if (!claim) throw new Error('Please provide the sentence (claim) to rewrite.');
@@ -257,7 +297,8 @@ export async function onIssueUpdated(event) {
   }
   if (snapshots.size === 0) return;
 
-  // Always re-fetch: the event payload may be stale or partial.
+  // Always re-fetch (as the app - there is no user in a trigger; nothing here
+  // is shown to a person except the alert text on the signed-off page/issue): the event payload may be stale or partial.
   const issue = await getIssue(issueKey);
   if (!issue) return;
   const { status } = classifyIssueDetailed(issue);
@@ -385,6 +426,12 @@ async function alreadyAlerted(issueKey, pageId, from, to) {
 const resolver = new Resolver();
 
 /** The byline is rendered on a page the user is viewing, so context gives the page id. */
+function contextViewer(req) {
+  // Jira lookups are limited to what this user may browse; jira.js fails
+  // closed if accountId is missing.
+  return { accountId: req.context?.accountId || null };
+}
+
 function contextPageId(req) {
   const id = req.context?.extension?.content?.id;
   if (!id) throw new Error('No Confluence content in context.');
@@ -393,17 +440,32 @@ function contextPageId(req) {
 
 // Analysis plus the publish gate, so the byline can show "Blocked" / "Ready".
 resolver.define('analyse', async (req) => {
-  const analysis = await analysePage(contextPageId(req));
+  const analysis = await analysePage(contextPageId(req), contextViewer(req));
   return { ...analysis, gate: computeGate(analysis.claims) };
 });
 
 // Sign-off from the byline button. Same behaviour as the Rovo action: a blocked
 // page is still signed off, and engine.signOff() posts the not-ready comment.
 resolver.define('signOff', async (req) => {
-  const { snapshot, readiness, gate, bannerPosted } = await signOff(contextPageId(req), req.context.accountId);
+  const { snapshot, readiness, gate, bannerPosted } = await signOff(contextPageId(req), contextViewer(req));
   return { snapshot, readiness, gate, bannerPosted };
 });
 
 resolver.define('getSnapshot', async (req) => getSnapshot(contextPageId(req)));
+
+// Writer overrides. The page id always comes from the byline context (never
+// the payload), so a user can only change overrides for the page they are on.
+resolver.define('dismissClaim', async (req) => dismissClaim(contextPageId(req), requireHash(req)));
+resolver.define('undismissClaim', async (req) => undismissClaim(contextPageId(req), requireHash(req)));
+resolver.define('linkTicket', async (req) =>
+  linkTicket(contextPageId(req), requireHash(req), req.payload?.key, contextViewer(req))
+);
+
+/** Validate the claimHash sent by the byline (format produced by overrides.claimHash). */
+function requireHash(req) {
+  const hash = String(req.payload?.claimHash || '');
+  if (!/^h[0-9a-f]{8}$/.test(hash)) throw new Error('Invalid claim reference.');
+  return hash;
+}
 
 export const handler = resolver.getDefinitions();

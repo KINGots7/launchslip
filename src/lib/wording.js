@@ -23,9 +23,57 @@
  *                  - at_risk -> "... is coming soon." / "Soon you will be able to ..."
  *                  - cut     -> "... is not part of this release." (never says
  *                               or implies it shipped, and never promises it).
- * 4. Fallbacks:    only when nothing matched do we use the generic
- *                  "Coming soon: <sentence>." / "Remove this sentence ..." forms.
+ * 4. Fallbacks:    only when nothing matched (or the rewrite looked broken)
+ *                  do we use the generic safe forms:
+ *                  - at_risk -> We're still working on this: "<sentence>" isn't shipped yet.
+ *                  - cut     -> Remove this sentence - "<sentence>" is not part of this release.
+ *
+ * Emoji and decorative symbols at the start/end of a sentence ("🚀 Reports
+ * load 3x faster.") are stripped first with stripDecorations().
  */
+
+// Leading/trailing decoration: emoji (pictographs, flags, keycaps), variation
+// selectors / zero-width joiners, other symbols (★, ✓, →, ™) and bullet-like
+// punctuation. The \p{...} classes need the "u" flag.
+const DECORATION_CLASS = '[\\p{Extended_Pictographic}\\p{Regional_Indicator}\\p{So}\\p{Sk}\\uFE0E\\uFE0F\\u200D\\u20E3•·▪▫◦‣⁃*>|~\\s]';
+const LEADING_DECORATION_RE = new RegExp(`^(?:${DECORATION_CLASS}|[-–—](?=\\s))+`, 'u');
+const TRAILING_DECORATION_RE = new RegExp(`(?:${DECORATION_CLASS})+$`, 'u');
+
+/**
+ * Remove emoji and decorative symbols from the start and end of a sentence.
+ * Punctuation that belongs to the sentence (the final ".", "!", "?") is kept,
+ * and nothing in the middle of the sentence is touched.
+ *   "🚀 Reports load 3x faster."  -> "Reports load 3x faster."
+ *   "✅ Dark mode is here! 🎉"     -> "Dark mode is here!"
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function stripDecorations(text) {
+  return String(text ?? '')
+    .replace(LEADING_DECORATION_RE, '')
+    .replace(TRAILING_DECORATION_RE, '')
+    .trim();
+}
+
+// Verbs used in performance claims: "Reports load 3x faster".
+const PERF_VERB_RE = /^(.+?)\s+(?:now\s+)?(loads?|runs?|opens?|renders?|syncs?|starts?|responds?|updates?|refresh(?:es)?)\s+(?:up\s+to\s+)?(?:(?:\d+(?:\.\d+)?\s*(?:x|×|times|%)|much|significantly|way|a lot|dramatically)\s+)?faster\b(.*)$/i;
+
+// Verbs whose "-ing" form reads naturally as a noun: "report loading", "page rendering".
+const GERUND_OK = new Set(['load', 'open', 'render', 'sync', 'refresh']);
+
+/** "load" -> "loading", "refresh" -> "refreshing" (only used for GERUND_OK verbs). */
+function gerund(verb) {
+  return verb + 'ing';
+}
+
+/** "Reports" -> "report", "Queries" -> "query", "Dashboards" -> "dashboard" (best effort). */
+function singularNoun(word) {
+  if (!isPluralFeature(word)) return word;
+  if (/ies$/i.test(word)) return word.slice(0, -3) + 'y';
+  if (/(?:ch|sh|x|ss)es$/i.test(word)) return word.slice(0, -2);
+  return word.slice(0, -1);
+}
 
 // Words that say "this already exists" in a trailing position, e.g. "... is available today".
 const TRAILING_TIME_RE = /[\s,]+(?:starting today|from today|as of today|right now|today|now|this week|this month|at last|finally)$/i;
@@ -109,6 +157,13 @@ function tidyTail(tail) {
  * more specific patterns ("we support X", "you can X") go first.
  */
 const RULES = [
+  // Performance claims: "Reports load 3x faster", "The dashboard now opens much faster"
+  (t) => {
+    const m = t.match(PERF_VERB_RE);
+    if (!m) return null;
+    const subject = m[1].replace(/^(?:the|your|our|all|every)\s+/i, '').trim();
+    return subject && { kind: 'performance', subject, verb: baseVerb(m[2]), tail: m[3] };
+  },
   // "you can (now) export reports", "Now you can ...", "Users can now ..."
   (t) => {
     const m = t.match(/^(?:now\s+)?(you|users|teams|admins|administrators|customers|everyone|anyone|developers)\s+can\s+(?:now\s+)?(?:also\s+)?(.+)$/i);
@@ -234,6 +289,24 @@ function render(p, status) {
       if (FEATURE_SUBJECT_VERBS.has(p.verb)) return `${p.subject} ${p.plural ? 'are' : 'is'} not part of this release`;
       return `${p.subject} will not ${verbPhrase} in this release`;
     }
+    case 'performance': {
+      // Short noun subjects with a verb that reads well as a noun read as
+      // "Faster report loading ..."; everything else ("API queries run",
+      // "Reports in the admin area load") uses "making X <verb> faster".
+      const words = p.subject.split(/\s+/);
+      // Keep acronyms and brand casing ("API", "iOS"); lower-case ordinary words.
+      const keepCase = (w) => /[A-Z]/.test(w.slice(1));
+      const lower = words.map((w) => (keepCase(w) ? w : w.toLowerCase()));
+      const tail = tidyTail(p.tail);
+      if (GERUND_OK.has(p.verb) && words.length <= 3 && !/\b(?:with|for|in|on|to|from|of|and|or)\b/i.test(p.subject)) {
+        lower[lower.length - 1] = singularNoun(lower[lower.length - 1]);
+        const phrase = `Faster ${lower.join(' ')} ${gerund(p.verb)}${tail}`;
+        return cut ? `${phrase} is not part of this release` : `${phrase} is coming soon`;
+      }
+      return cut
+        ? `${lower.join(' ')} will not ${p.verb} faster in this release`
+        : `We're working on making ${lower.join(' ')} ${p.verb} faster${tail}`;
+    }
     case 'copula':
       // "X is fixed" -> "X will soon be fixed" is safe for at-risk claims. For a
       // cut claim we can't know what part of the sentence is false, so we let
@@ -255,8 +328,11 @@ function render(p, status) {
  * @returns {string}
  */
 export function saferWording(claimText, status) {
-  const text = String(claimText || '').trim();
-  if (!text || status === 'shipped') return text;
+  const original = String(claimText || '').trim();
+  if (!original || status === 'shipped') return original;
+  // Rewrites never carry emoji/decorations over ("🚀 Reports ..." -> "Faster report ...").
+  const text = stripDecorations(original);
+  if (!text) return original;
   const cut = status === 'cut';
 
   // An at-risk sentence that is already hedged ("will", "coming soon") is fine as is.
@@ -264,9 +340,47 @@ export function saferWording(claimText, status) {
 
   const parsed = parseClaim(text);
   const rendered = parsed ? render(parsed, status) : null;
-  if (rendered) return tidy(rendered);
+  const core = tidy(text).replace(/\.$/, '');
+  if (rendered) {
+    const candidate = tidy(rendered);
+    // Validation step: pattern rules can mis-parse unusual sentences
+    // ("The fastest way to run your launches" -> "...run your are coming soon").
+    // Never return a broken sentence - use a safe generic phrasing instead.
+    if (!looksBroken(candidate, text)) return candidate;
+    return cut ? `Remove this sentence - "${core}" is not part of this release.` : `We're still working on this: "${core}" isn't shipped yet.`;
+  }
 
   // Last-resort fallbacks: we could not understand the sentence structure.
-  const core = tidy(text).replace(/\.$/, '');
-  return cut ? `Remove this sentence - "${core}" is not part of this release.` : `Coming soon: ${core}.`;
+  return cut ? `Remove this sentence - "${core}" is not part of this release.` : `We're still working on this: "${core}" isn't shipped yet.`;
+}
+
+// Words that cannot directly precede a verb such as "is/are/will": determiners,
+// possessives, prepositions and conjunctions ("your are", "the is", "to will").
+const DANGLING_WORDS =
+  'a|an|the|your|our|my|their|its|his|her|this|that|these|those|to|of|for|with|and|or|in|on|at|by|from|into|than|very|most';
+const DANGLING_RE = new RegExp(`\\b(?:${DANGLING_WORDS})\\s+(?:is|are|will|was|were|have|has)\\b`, 'i');
+
+/**
+ * Heuristic check that a rewrite is a grammatical, honest sentence.
+ * Exported for unit tests.
+ * - dangling determiner/possessive/preposition before the verb ("your are"),
+ * - empty subject ("Is coming soon.", "Will soon ..."),
+ * - unchanged sentence (it would still claim the feature shipped),
+ * - no hedging/negation word at all (it must say soon / not / will).
+ *
+ * @param {string} rewrite - the candidate safer wording
+ * @param {string} original - the original claim sentence
+ * @returns {boolean} true if the rewrite should NOT be used
+ */
+export function looksBroken(rewrite, original) {
+  const r = String(rewrite || '').trim();
+  if (!r) return true;
+  if (DANGLING_RE.test(r)) return true;
+  // Ends on a possessive/determiner/preposition: "... will soon be in our."
+  if (new RegExp(`\\b(?:${DANGLING_WORDS})[.!]?$`, 'i').test(r)) return true;
+  if (/^(?:is|are|will|was|were|has|have|not)\b/i.test(r)) return true;
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (norm(r) === norm(original)) return true;
+  if (!/\b(?:soon|not|will|isn't|aren't|working on)\b/i.test(r)) return true;
+  return false;
 }

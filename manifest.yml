@@ -77,21 +77,34 @@ modules:
         - sign-off
         - suggest-wording
         - publish-gate
+  # Exposes three actions as MCP tools for external clients (Claude, IDEs, ...)
+  # and Rovo Studio custom agents. Tool names are the action keys below.
+  rovo:mcp:
+    - key: launchslip-mcp
+      name: Launchslip
+      tools:
+        - check-page
+        - can-i-say
+        - publish-gate
   action:
     - key: check-page
       name: Check launch page
       function: check-page-fn
       actionVerb: GET
       description: >
-        Analyses a Confluence page or blog post. Extracts feature claims, links
-        each to a Jira ticket, classifies it as shipped, at risk or cut,
-        computes the weighted readiness score and returns safer wording.
+        Fact-checks launch copy on a Confluence page or blog post (URL or ID).
+        Links each feature claim to its Jira ticket, classifies it as shipped,
+        at risk or cut, and returns the readiness score (0-100%) and safer
+        wording. Uses only data the caller can see.
       inputs:
         pageId:
           title: Page ID
           type: string
           required: true
-          description: The numeric Confluence page or blog post ID, or its URL.
+          description: >
+            Confluence page or blog post URL (e.g.
+            https://site.atlassian.net/wiki/spaces/X/pages/123456/Title) or its
+            numeric ID (e.g. 123456).
     - key: extract-claims
       name: Extract claims
       function: extract-claims-fn
@@ -102,15 +115,19 @@ modules:
           title: Page ID
           type: string
           required: true
-          description: The numeric Confluence page or blog post ID, or its URL.
+          description: >
+            Confluence page or blog post URL (e.g.
+            https://site.atlassian.net/wiki/spaces/X/pages/123456/Title) or its
+            numeric ID (e.g. 123456).
     - key: can-i-say
       name: Can I say
       function: can-i-say-fn
       actionVerb: GET
       description: >
-        Checks a single feature claim sentence against Jira and returns the
-        best matching ticket, its status and a verdict (Yes, shipped / Not yet
-        / No, cut).
+        Checks whether one sentence of launch copy is safe to publish. Finds
+        the best matching Jira ticket and returns a verdict ("Yes, shipped",
+        "Not yet" or "No, cut"), the ticket key and status, and safer wording
+        when the feature has not shipped.
       inputs:
         claim:
           title: Claim
@@ -129,7 +146,10 @@ modules:
           title: Page ID
           type: string
           required: true
-          description: The numeric Confluence page or blog post ID, or its URL.
+          description: >
+            Confluence page or blog post URL (e.g.
+            https://site.atlassian.net/wiki/spaces/X/pages/123456/Title) or its
+            numeric ID (e.g. 123456).
     - key: suggest-wording
       name: Suggest safer wording
       function: suggest-wording-fn
@@ -151,16 +171,19 @@ modules:
       function: publish-gate-fn
       actionVerb: GET
       description: >
-        Publish gate for a Confluence page or blog post. Verdict is ok only if
-        every claim has shipped, else blocked, with an "X of Y claims shipped"
-        label and the blocking claims (cut, then at risk) with exact sentences
-        and safer wording.
+        "Ready to publish?" gate for a Confluence page or blog post (URL or
+        ID). Verdict "ok" only if every claim shipped in Jira, else "blocked"
+        with an "X of Y claims shipped" label and blockers (cut, then at risk)
+        with sentences, tickets and safer wording.
       inputs:
         pageId:
           title: Page ID
           type: string
           required: true
-          description: The numeric Confluence page or blog post ID, or its URL.
+          description: >
+            Confluence page or blog post URL (e.g.
+            https://site.atlassian.net/wiki/spaces/X/pages/123456/Title) or its
+            numeric ID (e.g. 123456).
   trigger:
     - key: slip-trigger
       function: on-issue-updated
@@ -197,6 +220,9 @@ permissions:
   scopes:
     - read:jira-work
     - write:jira-work
+    # read:jira-user: GET /rest/api/3/user/viewissue/search, used by the
+    # checked fallback to confirm a viewer can browse a project (src/lib/jira.js).
+    - read:jira-user
     - read:page:confluence
     - read:blogpost:confluence
     - read:comment:confluence
@@ -205,8 +231,24 @@ permissions:
     - read:content.permission:confluence
     - storage:app
 app:
+  # One shared installation for Confluence (required) and Jira (optional):
+  # one install ID, one Rovo agent and shared storage across both products.
+  compatibility:
+    confluence:
+      required: true
+    jira:
+      required: false
   runtime:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/5801b456-a1b5-4f75-a3be-8b3ea43defdd
+  rovo:
+    tag: lslip
+    description: 'Checks launch copy claims against Jira status, with readiness score and publish gate'
+    keywords:
+      - launch
+      - claims
+      - jira
+      - readiness
+      - publish

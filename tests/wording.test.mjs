@@ -2,7 +2,7 @@
 // used by can-i-say, suggest-wording, the engine and slip alerts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { saferWording, isPluralFeature, parseClaim } from '../src/lib/wording.js';
+import { saferWording, isPluralFeature, parseClaim, stripDecorations } from '../src/lib/wording.js';
 
 // [claim, at_risk wording, cut wording]
 const CASES = [
@@ -62,8 +62,8 @@ test('cut wording never claims the feature shipped or is available', () => {
 });
 
 test('fallbacks are only used for sentences we cannot parse', () => {
-  assert.equal(saferWording('Reports load 2x faster.', 'at_risk'), 'Coming soon: Reports load 2x faster.');
-  assert.equal(saferWording('Reports load 2x faster.', 'cut'), 'Remove this sentence - "Reports load 2x faster" is not part of this release.');
+  assert.equal(saferWording('Customers love it.', 'at_risk'), 'We\'re still working on this: "Customers love it" isn\'t shipped yet.');
+  assert.equal(saferWording('Customers love it.', 'cut'), 'Remove this sentence - "Customers love it" is not part of this release.');
   assert.equal(saferWording('LAUNCH-7 is fixed.', 'at_risk'), 'LAUNCH-7 will soon be fixed.');
 });
 
@@ -86,5 +86,32 @@ test('isPluralFeature heuristics', () => {
 
 test('parseClaim prefers the part after a lead-in colon', () => {
   assert.equal(parseClaim('Spring 2027 is here: you can now export reports').kind, 'ability');
-  assert.equal(parseClaim('Reports load 2x faster'), null);
+  assert.equal(parseClaim('Reports load 2x faster').kind, 'performance');
+  assert.equal(parseClaim('Customers love it'), null);
+});
+
+test('performance claims get natural safer wording', () => {
+  assert.equal(saferWording('Reports load 3x faster.', 'at_risk'), 'Faster report loading is coming soon.');
+  assert.equal(saferWording('Reports load 3x faster.', 'cut'), 'Faster report loading is not part of this release.');
+  assert.equal(saferWording('The dashboard now opens much faster on mobile', 'at_risk'), 'Faster dashboard opening on mobile is coming soon.');
+  assert.equal(saferWording('API queries run 50% faster', 'at_risk'), "We're working on making API queries run faster.");
+  assert.equal(saferWording('API queries run 50% faster', 'cut'), 'API queries will not run faster in this release.');
+  assert.equal(saferWording('Reports in the admin area load 3x faster', 'at_risk'), "We're working on making reports in the admin area load faster.");
+});
+
+test('emoji and decorative symbols are stripped before rewriting', () => {
+  assert.equal(stripDecorations('🚀 Reports load 3x faster.'), 'Reports load 3x faster.');
+  assert.equal(stripDecorations('✅ Dark mode is here! 🎉'), 'Dark mode is here!');
+  assert.equal(stripDecorations('🇬🇧 ★ - SSO is live ✨'), 'SSO is live');
+  assert.equal(stripDecorations('Works with C# and 🚀 rockets.'), 'Works with C# and 🚀 rockets.');
+  assert.equal(saferWording('🚀 Reports load 3x faster.', 'at_risk'), 'Faster report loading is coming soon.');
+  assert.equal(saferWording('✨ Dark mode is here! 🎉', 'cut'), 'Dark mode is not part of this release.');
+  assert.equal(saferWording('🎉 Customers love it 🎉', 'at_risk'), 'We\'re still working on this: "Customers love it" isn\'t shipped yet.');
+  assert.equal(saferWording('🚀 Reports load 3x faster.', 'shipped'), '🚀 Reports load 3x faster.');
+});
+
+test('never uses the old "Coming soon:" last-resort prefix', () => {
+  for (const s of ['Customers love it.', 'Something weird happened', 'Reports load 2x faster.']) {
+    assert.ok(!saferWording(s, 'at_risk').startsWith('Coming soon:'), s);
+  }
 });
