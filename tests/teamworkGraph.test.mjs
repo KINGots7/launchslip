@@ -16,6 +16,10 @@ import {
   graphSummary,
   fetchGraphInfo,
   attachGraphInfo,
+  redactForLog,
+  summarizeErrors,
+  isValidOperationName,
+  OPERATION_NAMES,
   MAX_RELATED
 } from '../src/lib/teamworkGraph.js';
 
@@ -61,6 +65,22 @@ test('buildTeamsQuery is valid against the Teamwork Graph schema', () => {
   const query = buildTeamsQuery();
   assert.deepEqual(validate(schema, parse(query)).map((e) => e.message), []);
   assert.match(query, /atlassianTeamsBySpace\(spaceAri: \$spaceAri, first: 3\)/);
+});
+
+test('operation names have the Teamwork Graph <company>_<operation> shape and match the query text', () => {
+  for (const name of Object.values(OPERATION_NAMES)) {
+    assert.ok(isValidOperationName(name), name);
+    const [company, ...rest] = name.split('_');
+    assert.ok(company.length >= 3, `company part of ${name}`);
+    assert.ok(rest.join('_').length >= 4, `operation part of ${name}`);
+    assert.ok(name.length <= 100);
+  }
+  assert.equal(parse(buildRelatedQuery()).definitions[0].name.value, OPERATION_NAMES.related);
+  assert.equal(parse(buildTeamsQuery()).definitions[0].name.value, OPERATION_NAMES.teams);
+  // The old, rejected names (no underscore) and other bad shapes are refused.
+  for (const bad of ['LaunchslipRelatedWork', 'LaunchslipTeams', 'ab_query', 'launchslip_abc', '_launchslip', `launchslip_${'x'.repeat(100)}`, null]) {
+    assert.equal(isValidOperationName(bad), false, String(bad));
+  }
 });
 
 test('schema validation would catch a wrong field name (sanity check)', () => {
@@ -174,14 +194,14 @@ test('attachGraphInfo sets graph on non-shipped claims only', () => {
 
 const claim = (status, issueId, projectId = '10000') => ({ status, match: { key: `K-${issueId}`, issueId, projectId } });
 
-/** Fake api whose requestTeamworkGraph is implemented by `impl(query, variables)`; records calls. */
+/** Fake api whose requestTeamworkGraph is implemented by `impl(query, variables)`; records calls (incl. the 3rd arg). */
 function fakeApi(impl) {
   const calls = [];
   return {
     calls,
     asUser: () => ({
-      requestTeamworkGraph: async (query, variables) => {
-        calls.push({ query, variables });
+      requestTeamworkGraph: async (query, variables, operationName) => {
+        calls.push({ query, variables, operationName });
         return impl(query, variables);
       }
     }),
@@ -314,4 +334,69 @@ test('fetchGraphInfo never throws on junk input', async () => {
   assert.deepEqual(result, []);
   const { result: r2 } = await captureLogs(() => fetchGraphInfo([null, 42, { status: 'cut', match: { issueId: 'abc' } }], { cloudId: CLOUD, api }));
   assert.deepEqual(r2, [undefined, undefined, null]);
+});
+
+/* Operation name + diagnostics */
+
+test('runQuery passes operationName (3rd arg) equal to the name in the query text', async () => {
+  const api = fakeApi((query) =>
+    query.includes('atlassianTeamsBySpace') ? jsonResponse({ data: { atlassianTeamsBySpace: { edges: [] } } }) : jsonResponse({ data: relatedData })
+  );
+  await captureLogs(() => fetchGraphInfo([claim('at_risk', '2')], { cloudId: CLOUD, api }));
+  assert.equal(api.calls.length, 2);
+  for (const call of api.calls) {
+    assert.ok(isValidOperationName(call.operationName), call.operationName);
+    assert.equal(parse(call.query).definitions[0].name.value, call.operationName);
+  }
+  assert.deepEqual(api.calls.map((c) => c.operationName).sort(), [OPERATION_NAMES.related, OPERATION_NAMES.teams].sort());
+});
+
+test('fetchGraphInfo logs one redacted detail line per failing request and the owner outcome', async () => {
+  const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlc2lnbmF0dXJl';
+  const errors = [
+    {
+      message: `Operation name invalid. Authorization: Bearer abc.DEF-123 token ${token} on ari:cloud:jira:${CLOUD}:issue/2 hash ${'ab12'.repeat(10)}`,
+      path: ['item', 0, 'data'],
+      extensions: { classification: 'DataFetchingException', errorType: 'BadRequest', statusCode: 400, requestHeaders: 'Authorization: x', nested: { a: 1 }, long: 'z'.repeat(200), retryable: false }
+    },
+    { message: 'x'.repeat(500) },
+    { message: 'third' },
+    { message: 'fourth (not logged)' }
+  ];
+  const api = fakeApi(() => jsonResponse({ data: null, errors }));
+  const { result, lines } = await captureLogs(() => fetchGraphInfo([claim('at_risk', '2')], { cloudId: CLOUD, api }));
+  assert.deepEqual(result, [null]);
+
+  const details = lines.filter((l) => l[2] === 'detail');
+  assert.equal(details.filter((l) => l[1] === 'related').length, 1, 'once per request');
+  assert.equal(details.filter((l) => l[1] === 'teams').length, 1, 'once per request');
+  const parsed = JSON.parse(details.find((l) => l[1] === 'related')[3]);
+  assert.equal(parsed.length, 3);
+  assert.deepEqual(parsed[0].path, ['item', 0, 'data']);
+  assert.deepEqual(parsed[0].extensions, { classification: 'DataFetchingException', errorType: 'BadRequest', statusCode: 400, retryable: false });
+  assert.ok(parsed[1].message.length <= 240);
+  assert.ok(!JSON.stringify(parsed).includes('fourth'));
+
+  const flat = JSON.stringify(lines);
+  for (const secret of [CLOUD, token, 'abc.DEF-123', 'ab12ab12ab12ab12ab12ab12', 'Authorization: x']) assert.ok(!flat.includes(secret), secret);
+  assert.ok(lines.some((l) => l[1] === 'owner' && l[2] === 'error'));
+});
+
+test('owner outcome is logged as found / none without names', async () => {
+  const run = async (data) => {
+    const api = fakeApi((query) => (query.includes('atlassianTeamsBySpace') ? jsonResponse({ data: {} }) : jsonResponse({ data })));
+    const { lines } = await captureLogs(() => fetchGraphInfo([claim('at_risk', '2')], { cloudId: CLOUD, api }));
+    return lines.filter((l) => l[1] === 'owner');
+  };
+  const found = await run(relatedData);
+  assert.deepEqual(found, [['LAUNCHSLIP_TWG', 'owner', 'found']]);
+  assert.deepEqual(await run({ item: [] }), [['LAUNCHSLIP_TWG', 'owner', 'none']]);
+});
+
+test('redactForLog / summarizeErrors are safe on junk input', () => {
+  assert.equal(redactForLog(null), '');
+  assert.equal(redactForLog('Bearer abc123'), 'Bearer [redacted]');
+  assert.equal(redactForLog('short and fine'), 'short and fine');
+  assert.deepEqual(summarizeErrors(null), []);
+  assert.deepEqual(summarizeErrors([null, { message: 42, extensions: 'x' }]), [{ message: '' }, { message: '' }]);
 });

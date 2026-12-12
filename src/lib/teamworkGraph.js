@@ -13,9 +13,16 @@
  * HOW THE API IS CALLED
  * ---------------------
  * Teamwork Graph is a GraphQL API. From a Forge function it is called with
- *   api.asUser().requestTeamworkGraph(query, variables)
- * which POSTs { query, variables } to the TWG endpoint and returns a
- * fetch-like Response; `await res.json()` gives the usual GraphQL `{ data, errors }`.
+ *   api.asUser().requestTeamworkGraph(query, variables, operationName)
+ * which POSTs { query, variables, operationName } to the TWG endpoint and
+ * returns a fetch-like Response; `await res.json()` gives the usual GraphQL
+ * `{ data, errors }`.
+ *
+ * OPERATION NAMES MATTER: Teamwork Graph requires every operation to be named
+ * `<company>_<operation>` (company >= 3 chars, operation >= 4 chars, at most
+ * 100 chars in total), and the name must also be sent as `operationName`.
+ * A missing or badly shaped name does NOT give an HTTP error - it comes back as
+ * HTTP 200 with a `DataFetchingException` in `errors`. See OPERATION_NAMES.
  *
  * SECURITY
  * --------
@@ -24,8 +31,10 @@
  *   nothing they cannot already see is revealed. There is deliberately NO
  *   asApp() code path in this file.
  * - Only CURATED queries are used (no raw Cypher, no query registration).
- * - Logs contain only an operation name, ok/error, the HTTP status and a short
- *   error code - never ticket keys, summaries, names, ARIs or tokens.
+ * - Logs contain only an operation name, ok/error, the HTTP status, a short
+ *   error code, a redacted error "detail" line (message/path/extensions of at
+ *   most 3 GraphQL errors) and whether an owner was found - never ticket keys,
+ *   summaries, people's names, ARIs, tokens or request headers.
  *
  * FAIL SOFT
  * ---------
@@ -90,6 +99,30 @@ export function ariForProject(cloudId, projectId) {
 /* ------------------------------------------------------------------ */
 
 /**
+ * GraphQL operation names. Teamwork Graph rejects operations whose name is not
+ * shaped `<company>_<operation>` (see the header comment), so every query we
+ * send uses one of these, both in the query text AND as the `operationName`
+ * argument of requestTeamworkGraph().
+ */
+export const OPERATION_NAMES = Object.freeze({
+  related: 'launchslip_relatedWork',
+  teams: 'launchslip_teams'
+});
+
+/**
+ * Shape Teamwork Graph expects for an operation name: a company part of at
+ * least 3 characters, an underscore, then an operation part of at least 4
+ * characters (GraphQL name characters only). Length (<= 100) is checked
+ * separately by isValidOperationName().
+ */
+export const OPERATION_NAME_RE = /^[A-Za-z][A-Za-z0-9]{2,}_[A-Za-z0-9_]{4,}$/;
+
+/** True when `name` is an acceptable Teamwork Graph operation name. */
+export function isValidOperationName(name) {
+  return typeof name === 'string' && name.length <= 100 && OPERATION_NAME_RE.test(name);
+}
+
+/**
  * The relationship kinds we ask for. Each kind gets its own ALIASED copy of
  * the `jiraWorkItemHierarchy` field, because the connection's edges do not say
  * which relationship produced them - the alias tells us. Order = display order.
@@ -121,7 +154,7 @@ export function buildRelatedQuery() {
       '  }'
   ).join('\n');
   return (
-    'query LaunchslipRelatedWork($id: ID!) {\n' +
+    `query ${OPERATION_NAMES.related}($id: ID!) {\n` +
     `${hierarchy}\n` +
     '  item: objects(ids: [$id]) {\n' +
     '    id\n' +
@@ -138,7 +171,7 @@ export function buildRelatedQuery() {
  */
 export function buildTeamsQuery() {
   return (
-    'query LaunchslipTeams($spaceAri: ID!) {\n' +
+    `query ${OPERATION_NAMES.teams}($spaceAri: ID!) {\n` +
     `  atlassianTeamsBySpace(spaceAri: $spaceAri, first: ${MAX_TEAMS}) {\n` +
     '    edges { node { ... on AtlassianTeam { displayName } } }\n' +
     '  }\n' +
@@ -259,9 +292,84 @@ function errorCode(errors) {
   return String(code).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40) || 'graphql-error';
 }
 
-/** The one place a log line is written. Never pass content (keys, names, ARIs) here. */
+/** The one place a result log line is written. Never pass content (keys, names, ARIs) here. */
 function logResult(op, ok, status, code) {
   console.log('LAUNCHSLIP_TWG', op, ok ? 'ok' : 'error', status ?? '-', ok ? '' : code || 'unknown');
+}
+
+/* ---- Error diagnostics ------------------------------------------- */
+
+/** At most this many GraphQL errors are described in a "detail" log line. */
+const MAX_LOGGED_ERRORS = 3;
+/** Error messages are cut to this many characters in logs. */
+const MAX_LOGGED_MESSAGE = 240;
+/** Extension values longer than this are left out of logs (only "short fields" are kept). */
+const MAX_LOGGED_EXT_VALUE = 80;
+/** At most this many extension fields per error are logged. */
+const MAX_LOGGED_EXT_FIELDS = 10;
+// Extension keys that could carry credentials or request headers: never logged.
+const SENSITIVE_KEY_RE = /header|auth|token|cookie|secret|password|session|credential|key$/i;
+
+/**
+ * Remove anything that could be a credential or an identifier from a string
+ * before it is logged:
+ *   - "Bearer xxx" / "Basic xxx" authorization values,
+ *   - JWTs (eyJ....),
+ *   - ARIs (they contain the site's cloudId and object ids),
+ *   - long hex strings (>= 24 chars) and long base64/base64url-like runs (>= 32 chars).
+ * Exported for tests only.
+ */
+export function redactForLog(value) {
+  return String(value ?? '')
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*)?/g, '[redacted-jwt]')
+    .replace(/\bari:cloud:[^\s"'),\]]+/gi, 'ari:[redacted]')
+    .replace(/\b[0-9a-f]{24,}\b/gi, '[redacted-hex]')
+    .replace(/[A-Za-z0-9+/_=-]{32,}/g, '[redacted]');
+}
+
+/**
+ * Turn a GraphQL `errors` array into a small, log-safe summary: up to
+ * MAX_LOGGED_ERRORS entries of { message, path, extensions }. Messages are
+ * redacted and clipped; only short primitive extension fields are kept (the
+ * well-known classification / errorType / code / statusCode first), and keys
+ * that could hold headers or credentials are skipped. Exported for tests.
+ * @returns {object[]}
+ */
+export function summarizeErrors(errors) {
+  const list = Array.isArray(errors) ? errors.slice(0, MAX_LOGGED_ERRORS) : [];
+  return list.map((err) => {
+    const out = { message: clip(redactForLog(typeof err?.message === 'string' ? err.message : ''), MAX_LOGGED_MESSAGE) };
+    if (Array.isArray(err?.path)) {
+      // Path segments are field aliases / list indexes, e.g. ["item", 0, "data"].
+      out.path = err.path.slice(0, 10).map((p) => (typeof p === 'number' ? p : clip(redactForLog(p), 60)));
+    }
+    const ext = err?.extensions && typeof err.extensions === 'object' ? err.extensions : null;
+    if (ext) {
+      const preferred = ['classification', 'errorType', 'code', 'statusCode'];
+      const keys = [...preferred.filter((k) => k in ext), ...Object.keys(ext).filter((k) => !preferred.includes(k))];
+      const safe = {};
+      for (const k of keys) {
+        if (Object.keys(safe).length >= MAX_LOGGED_EXT_FIELDS) break;
+        if (SENSITIVE_KEY_RE.test(k) && !preferred.includes(k)) continue;
+        const v = ext[k];
+        if (typeof v === 'number' || typeof v === 'boolean') safe[k] = v;
+        else if (typeof v === 'string' && v.length <= MAX_LOGGED_EXT_VALUE) safe[k] = redactForLog(v);
+        // objects, arrays and long strings are skipped on purpose
+      }
+      if (Object.keys(safe).length) out.extensions = safe;
+    }
+    return out;
+  });
+}
+
+/** Write ONE "detail" log line describing the GraphQL errors of a request. Never throws. */
+function logErrorDetail(op, errors) {
+  try {
+    console.log('LAUNCHSLIP_TWG', op, 'detail', JSON.stringify(summarizeErrors(errors)));
+  } catch {
+    // Logging must never break the request.
+  }
 }
 
 /**
@@ -271,10 +379,11 @@ function logResult(op, ok, status, code) {
  * did resolve are still permission-filtered for this user, so they are used.
  * @returns {Promise<object|null>} the GraphQL `data` object, or null on failure
  */
-async function runQuery(api, op, query, variables, deadline) {
+async function runQuery(api, op, query, variables, deadline, operationName) {
   const attempt = (async () => {
     // asUser() itself may throw when there is no user context.
-    const res = await api.asUser().requestTeamworkGraph(query, variables);
+    // operationName MUST match the name inside `query` (Teamwork Graph checks it).
+    const res = await api.asUser().requestTeamworkGraph(query, variables, operationName);
     const status = res?.status;
     let body = null;
     try {
@@ -284,6 +393,8 @@ async function runQuery(api, op, query, variables, deadline) {
     }
     const hasData = body?.data && typeof body.data === 'object';
     const hasErrors = Array.isArray(body?.errors) && body.errors.length > 0;
+    // One redacted diagnostics line per request that came back with errors.
+    if (hasErrors) logErrorDetail(op, body.errors);
     if (!res?.ok || !hasData) {
       logResult(op, false, status, hasErrors ? errorCode(body.errors) : `http-${status ?? 'unknown'}`);
       return null;
@@ -354,7 +465,7 @@ export async function fetchGraphInfo(claims, { cloudId, api = defaultApi, timeou
       const spaceAri = ariForProject(cloudId, projectId);
       if (!spaceAri) return Promise.resolve(null);
       if (!teamsByProject.has(spaceAri)) {
-        teamsByProject.set(spaceAri, runQuery(api, 'teams', buildTeamsQuery(), { spaceAri }, deadline));
+        teamsByProject.set(spaceAri, runQuery(api, 'teams', buildTeamsQuery(), { spaceAri }, deadline, OPERATION_NAMES.teams));
       }
       return teamsByProject.get(spaceAri);
     };
@@ -363,9 +474,14 @@ export async function fetchGraphInfo(claims, { cloudId, api = defaultApi, timeou
     await Promise.all(
       picked.map(async ({ claim, index, issueAri }) => {
         const [relatedData, teamsData] = await Promise.all([
-          runQuery(api, 'related', relatedQuery, { id: issueAri }, deadline),
+          runQuery(api, 'related', relatedQuery, { id: issueAri }, deadline, OPERATION_NAMES.related),
           teamsFor(claim.match.projectId)
         ]);
+        // Owner outcome for this ticket (never the name itself):
+        // error = the related/owner request failed, none = it worked but no
+        // assignee/reporter was visible, found = an owner was found.
+        const ownerOutcome = relatedData == null ? 'error' : parseOwner(relatedData) ? 'found' : 'none';
+        console.log('LAUNCHSLIP_TWG', 'owner', ownerOutcome);
         results[index] = shapeGraphInfo({ relatedData, teamsData });
       })
     );

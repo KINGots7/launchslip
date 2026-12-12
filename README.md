@@ -230,7 +230,7 @@ For every **at-risk** or **cut** claim that has a matched ticket, Launchslip ask
 
 ARIs are built from the site's `cloudId` (from the resolver or Rovo action context) and the numeric ids Jira returns: `ari:cloud:jira:<cloudId>:issue/<issueId>` and `ari:cloud:jira:<cloudId>:project/<projectId>`. Both documents are validated against the site's Teamwork Graph schema in `tests/teamworkGraph.test.mjs` (`tests/fixtures/twg-schema.graphql`).
 
-**Always as the user.** Calls use `api.asUser().requestTeamworkGraph(query, variables)`. Teamwork Graph cannot be called as the app, and this code never uses `asApp()` for it. Results are permission-filtered by Teamwork Graph for the viewing user, so nothing they cannot already see is shown.
+**Always as the user.** Calls use `api.asUser().requestTeamworkGraph(query, variables, operationName)`, with operation names shaped `<company>_<operation>` (`launchslip_relatedWork`, `launchslip_teams`) as Teamwork Graph requires; a wrongly named operation fails as HTTP 200 with a `DataFetchingException`. Teamwork Graph cannot be called as the app, and this code never uses `asApp()` for it. Results are permission-filtered by Teamwork Graph for the viewing user, so nothing they cannot already see is shown.
 
 **Scopes.** These scopes are read-only, one per object type the queries touch. A site admin must grant them when installing or upgrading (`forge install --upgrade`):
 
