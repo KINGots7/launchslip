@@ -14,8 +14,6 @@ import ForgeReconciler, {
   Heading,
   Inline,
   Link,
-  List,
-  ListItem,
   Lozenge,
   ProgressBar,
   SectionMessage,
@@ -61,48 +59,52 @@ function readinessAppearance(readiness) {
 
 /**
  * Prominent publish gate indicator shown at the top of the byline popup.
- * Blocked pages list every blocking claim (cut first, then at risk).
+ * Kept to a single short title line: the per-claim detail (status, safer
+ * wording) is already shown in the claim rows below, so it is not repeated here.
  */
 const PublishGate = ({ gate }) => {
   if (!gate) return null;
   const ok = gate.verdict === 'ok';
-  const title = ok ? `✅ Ready to publish - ${gate.label}` : `⛔ Blocked - ${gate.label}`;
-  return (
-    <SectionMessage appearance={ok ? 'success' : 'error'} title={title}>
-      <Inline space="space.100" alignBlock="center">
-        <Lozenge appearance={ok ? 'success' : 'removed'} isBold>
-          {ok ? 'Ready to publish' : 'Blocked'}
-        </Lozenge>
-        <Text>{ok ? 'Every claim on this page has shipped.' : 'Fix or reword these claims before publishing:'}</Text>
-      </Inline>
-      {ok ? null : (
-        <List type="unordered">
-          {gate.blockers.map((b, i) => (
-            <ListItem key={`${i}-${b.text}`}>
-              <Text>
-                {`${b.label}: “${b.text}” (${b.key ? `${b.key}${b.jiraStatus ? `, ${b.jiraStatus}` : ''}` : 'no matching ticket'})`}
-              </Text>
-              {b.saferWording ? (
-                <Text>
-                  <Strong>Safer wording:</Strong> <Em>{b.saferWording}</Em>
-                </Text>
-              ) : null}
-            </ListItem>
-          ))}
-        </List>
-      )}
-    </SectionMessage>
-  );
+  const blockerCount = (gate.blockers || []).length;
+  // Singular / plural wording so "1 claim needs" and "4 claims need" both read naturally.
+  const title = ok
+    ? `✅ Ready to publish: all ${gate.total} ${gate.total === 1 ? 'claim' : 'claims'} shipped`
+    : `⛔ Blocked: ${blockerCount} ${blockerCount === 1 ? 'claim needs' : 'claims need'} fixing before publishing`;
+  return <SectionMessage appearance={ok ? 'success' : 'error'} title={title} />;
 };
+
+// Below this confidence an automatic match is flagged as "weak" so the writer double-checks it.
+const WEAK_MATCH_THRESHOLD = 0.7;
+
+/**
+ * Short text shown after the ticket link, e.g. "· In Progress · weak match · overdue".
+ * Raw confidence percentages are not shown; only a hint when an automatic match is weak.
+ * Manual links are chosen by the writer, so they are never flagged as weak.
+ */
+function matchDetails(match) {
+  const parts = [match.statusName];
+  if (!match.manual && typeof match.confidence === 'number' && match.confidence < WEAK_MATCH_THRESHOLD) {
+    parts.push('weak match');
+  }
+  if (match.overdue) parts.push('overdue');
+  return `· ${parts.join(' · ')}`;
+}
 
 /**
  * One claim row: coloured status Lozenge, sentence, ticket link, safer wording,
  * plus "Not a claim" (dismiss) and "Link ticket" (manual issue key) controls.
+ * Controls are only shown where the writer may need to act: at-risk / cut claims,
+ * and shipped claims that were linked manually (so a wrong manual link can be fixed).
  */
 const ClaimRow = ({ claim, siteUrl, onDismiss, onLink, busy }) => {
   const [linking, setLinking] = useState(false);
   const [key, setKey] = useState(claim.match && claim.match.manual ? claim.match.key : '');
   const [linkError, setLinkError] = useState(null);
+  const isManual = Boolean(claim.match && claim.match.manual);
+  const isShipped = claim.status === 'shipped';
+  // Shipped claims need no action, unless the writer linked them by hand and may want to correct it.
+  const showDismiss = !isShipped;
+  const showLink = !isShipped || isManual;
 
   const saveLink = async () => {
     setLinkError(null);
@@ -130,9 +132,7 @@ const ClaimRow = ({ claim, siteUrl, onDismiss, onLink, busy }) => {
             <Link href={issueUrl(siteUrl, claim.match.key)} openNewTab>
               {claim.match.key}
             </Link>
-            <Text>
-              {`· ${claim.match.statusName} · ${Math.round(claim.match.confidence * 100)}%${claim.match.overdue ? ' · overdue' : ''}`}
-            </Text>
+            <Text>{matchDetails(claim.match)}</Text>
           </Inline>
         ) : (
           <Text>
@@ -159,16 +159,20 @@ const ClaimRow = ({ claim, siteUrl, onDismiss, onLink, busy }) => {
               Cancel
             </Button>
           </Inline>
-        ) : (
+        ) : showDismiss || showLink ? (
           <Inline space="space.050">
-            <Button spacing="compact" appearance="subtle" onClick={() => onDismiss(claim.hash)} isDisabled={busy}>
-              Not a claim
-            </Button>
-            <Button spacing="compact" appearance="subtle" onClick={() => setLinking(true)} isDisabled={busy}>
-              Link ticket
-            </Button>
+            {showDismiss ? (
+              <Button spacing="compact" appearance="subtle" onClick={() => onDismiss(claim.hash)} isDisabled={busy}>
+                Not a claim
+              </Button>
+            ) : null}
+            {showLink ? (
+              <Button spacing="compact" appearance="subtle" onClick={() => setLinking(true)} isDisabled={busy}>
+                Link ticket
+              </Button>
+            ) : null}
           </Inline>
-        )}
+        ) : null}
         {linkError ? <ErrorMessage>{linkError}</ErrorMessage> : null}
       </Stack>
     </Box>
