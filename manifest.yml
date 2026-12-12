@@ -38,6 +38,8 @@ modules:
 
         5. For claims marked lowConfidence, ask the writer to confirm the
         linked ticket is correct, and mention the other candidate tickets.
+        If a claim has a teamworkGraph field, briefly mention who owns the
+        ticket, the team and any blocking work, so the writer knows whom to ask.
 
         6. Offer to sign off the page with the sign-off action. Explain that
         after sign-off Launchslip watches the linked tickets and posts a
@@ -92,10 +94,10 @@ modules:
       function: check-page-fn
       actionVerb: GET
       description: >
-        Fact-checks launch copy on a Confluence page or blog post (URL or ID).
-        Links each feature claim to its Jira ticket, classifies it as shipped,
-        at risk or cut, and returns the readiness score (0-100%) and safer
-        wording. Uses only data the caller can see.
+        Checks launch copy on a Confluence page or blog post (URL or ID):
+        links each claim to its Jira ticket, marks it shipped, at risk or cut,
+        and returns readiness, safer wording and owner/team/blocking work if
+        known. Uses only data the caller can see.
       inputs:
         pageId:
           title: Page ID
@@ -172,7 +174,7 @@ modules:
       actionVerb: GET
       description: >
         "Ready to publish?" gate for a Confluence page or blog post (URL or
-        ID). Verdict "ok" only if every claim shipped in Jira, else "blocked"
+        ID). Verdict "ok" only if every claim shipped, else "blocked"
         with an "X of Y claims shipped" label and blockers (cut, then at risk)
         with sentences, tickets and safer wording.
       inputs:
@@ -230,6 +232,18 @@ permissions:
     - read:confluence-content.all
     - read:content.permission:confluence
     - storage:app
+    # Teamwork Graph (src/lib/teamworkGraph.js), always called AS THE USER.
+    # One read-only scope per object type the curated queries touch:
+    #   issue:jira          JiraWorkItem (jiraWorkItemHierarchy, objects)
+    #   issue-status:jira   JiraWorkItemStatus (status { name } of related work)
+    #   user:atlassian      AtlassianUser (assignee / reporter)
+    #   project:jira        JiraSpace (the spaceAri of atlassianTeamsBySpace)
+    #   team:atlassian      AtlassianTeam (atlassianTeamsBySpace results)
+    - read:graph:issue:jira
+    - read:graph:issue-status:jira
+    - read:graph:user:atlassian
+    - read:graph:project:jira
+    - read:graph:team:atlassian
 app:
   # One shared installation for Confluence (required) and Jira (optional):
   # one install ID, one Rovo agent and shared storage across both products.

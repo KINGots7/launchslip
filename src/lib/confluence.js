@@ -2,6 +2,7 @@
  * confluence.js - thin wrappers around the Confluence Cloud REST API (v2) using @forge/api.
  */
 import * as ApiPkg from '@forge/api';
+import { checkPagePermission } from './pagePermission.js';
 
 // ESM/CJS interop guard: @forge/api is CommonJS; depending on bundler interop
 // the default export may arrive wrapped. Prefer the object that actually has
@@ -55,20 +56,32 @@ export async function getPage(pageId) {
 }
 
 /**
+ * POST /wiki/rest/api/content/{id}/permission/check as the app. Passed to the
+ * pure checkPagePermission() helper (pagePermission.js), which builds the body
+ * and interprets the answer, failing closed on any problem.
+ */
+function permissionCheckRequest(pageId, init) {
+  return api.asApp().requestConfluence(route`/wiki/rest/api/content/${pageId}/permission/check`, init);
+}
+
+/**
  * Check that a specific user can view a page. Used on user-facing entry points
  * because the app reads content with asApp() (app permissions), so we must not
- * reveal pages the requesting user cannot see.
+ * reveal pages the requesting user cannot see. Fails closed (false) on a
+ * missing accountId, non-2xx, malformed body or thrown error.
  */
 export async function userCanReadPage(pageId, accountId) {
-  if (!accountId) return false;
-  const res = await api.asApp().requestConfluence(route`/wiki/rest/api/content/${pageId}/permission/check`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ subject: { type: 'user', identifier: accountId }, operation: 'read' })
-  });
-  if (!res.ok) return false;
-  const data = await res.json();
-  return data.hasPermission === true;
+  return checkPagePermission(permissionCheckRequest, pageId, accountId, 'read');
+}
+
+/**
+ * Check that a specific user can EDIT ('update') a page. Required for every
+ * state change a person makes (sign-off, "Not a claim", undo, "Link ticket"),
+ * so a read-only viewer cannot hide claims or turn the publish gate green.
+ * Fails closed exactly like userCanReadPage.
+ */
+export async function userCanEditPage(pageId, accountId) {
+  return checkPagePermission(permissionCheckRequest, pageId, accountId, 'update');
 }
 
 /**

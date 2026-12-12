@@ -44,7 +44,9 @@ import { distinctProjectKeys, isPermittedFromViewIssueSearch, filterByPermittedP
 export { isPermittedFromViewIssueSearch, filterByPermittedProjects, projectKeyOf } from './permissions.js';
 
 // Only fetch the fields we need, to keep responses small and fast.
-const FIELDS = ['summary', 'status', 'resolution', 'duedate', 'fixVersions'];
+// `project` gives the numeric project id, used to build the Jira project ARI
+// for Teamwork Graph team lookups (lib/teamworkGraph.js).
+const FIELDS = ['summary', 'status', 'resolution', 'duedate', 'fixVersions', 'project'];
 
 /** Throw a helpful error (status + body) when Jira returns a non-2xx response. */
 async function ensureOk(res, what) {
@@ -56,14 +58,17 @@ async function ensureOk(res, what) {
 /**
  * Flatten the bits of a Jira issue Launchslip cares about.
  * `key` (e.g. "LAUNCH-7") is needed for the project-level permission check.
- * @returns {{id:string, key:string, summary:string, statusName:string, statusCategoryKey:string,
- *            resolutionName:string, dueDate:string|null, fixVersionReleaseDates:string[]}}
+ * `id` and `projectId` (numeric strings) are used to build Teamwork Graph ARIs.
+ * @returns {{id:string, key:string, projectId:string|null, summary:string, statusName:string,
+ *            statusCategoryKey:string, resolutionName:string, dueDate:string|null,
+ *            fixVersionReleaseDates:string[]}}
  */
 export function simplifyIssue(issue) {
   const f = issue.fields || {};
   return {
     id: issue.id != null ? String(issue.id) : null,
     key: issue.key,
+    projectId: f.project?.id != null ? String(f.project.id) : null,
     summary: f.summary || '',
     statusName: f.status?.name || '',
     statusCategoryKey: f.status?.statusCategory?.key || '',

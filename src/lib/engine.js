@@ -10,17 +10,24 @@
  *   banner-<pageId>    -> { at, html }    (dedup for the "Not ready to publish"
  *                                          comment; expires via KVS TTL)
  *
- * KVS is scoped per installation, and the Jira trigger runs in a different
- * installation (Jira) than sign-off (Confluence). So sign-off ALSO mirrors the
- * per-issue data onto each linked Jira issue as the `launchslip-signoff`
- * entity property: { pages: { "<pageId>": { title, type, signedOffBy,
- * signedOffAt, claims:[...] } } } - claims limited to that issue key.
+ * Confluence and Jira share ONE installation (see `app.compatibility` in
+ * manifest.yml), so sign-off, the byline and the Jira trigger all read and
+ * write the same KVS. Sign-off additionally mirrors the per-issue data onto
+ * each linked Jira issue as the `launchslip-signoff` entity property:
+ * { pages: { "<pageId>": { title, type, signedOffBy, signedOffAt,
+ * claims:[...] } } } - claims limited to that issue key.
  *
  * Jira visibility: every function that reads Jira on behalf of a person takes a
  * `viewer` ({ accountId }) and passes it to jira.js, which only returns issues
  * that person may browse (asUser first, permission-checked asApp fallback, fail
  * closed). Claims whose tickets are hidden simply come back unmatched (at
  * risk) - we never reveal that a hidden ticket exists.
+ *
+ * Editor-only mutations: every function here that CHANGES state on behalf of
+ * a person (signOff, dismissClaim, undismissClaim, linkTicket) starts with
+ * `await requireEditor(pageId, viewer.accountId)`, BEFORE reading or writing
+ * anything. Because the guard lives here (not only in the callers), the byline
+ * resolver, the Rovo sign-off action and any future entry point all get it.
  */
 import { kvs } from '@forge/kvs';
 import { extractClaims, confidence } from './claims.js';
@@ -33,7 +40,8 @@ import {
   buildNotReadyBannerHtml,
   DEDUP_WINDOW_MS
 } from './slip.js';
-import { getPage, addPageFooterComment } from './confluence.js';
+import { getPage, addPageFooterComment, userCanEditPage } from './confluence.js';
+import { createEditorGuard } from './pagePermission.js';
 import { searchIssues, getRecentIssues, getSignoffProperty, setSignoffProperty, getIssueForViewer } from './jira.js';
 import { applyOverrides, addDismissed, removeDismissed, normaliseIssueKey } from './overrides.js';
 
@@ -45,21 +53,37 @@ const indexKey = (issueKey) => `issue-${issueKey}`;
 const dismissedKey = (pageId) => `dismissed-${pageId}`;
 const linksKey = (pageId) => `links-${pageId}`;
 
+/**
+ * Throws "Only page editors can sign off / change claims on this page." unless
+ * Confluence confirms `accountId` may edit ('update') the page. Fails closed:
+ * a missing accountId or any error during the check also refuses.
+ * Exported so other entry points can reuse it.
+ */
+export const requireEditor = createEditorGuard(userCanEditPage);
+
 /** Read the writer's per-page overrides (dismissed claims and manual links). */
 export async function getOverrides(pageId) {
   const [dismissed, links] = await Promise.all([kvs.get(dismissedKey(pageId)), kvs.get(linksKey(pageId))]);
   return { dismissed: dismissed || [], links: links || {} };
 }
 
-/** Mark a claim (by hash) as "Not a claim" for a page. Caller checks page access. */
-export async function dismissClaim(pageId, hash) {
+/**
+ * Mark a claim (by hash) as "Not a claim" for a page.
+ * @param {{accountId?:string}} viewer - must be able to edit the page
+ */
+export async function dismissClaim(pageId, hash, viewer) {
+  await requireEditor(pageId, viewer?.accountId); // editors only, before any change
   const { dismissed } = await getOverrides(pageId);
   await kvs.set(dismissedKey(pageId), addDismissed(dismissed, String(hash)));
   return { ok: true };
 }
 
-/** Undo "Not a claim". */
-export async function undismissClaim(pageId, hash) {
+/**
+ * Undo "Not a claim".
+ * @param {{accountId?:string}} viewer - must be able to edit the page
+ */
+export async function undismissClaim(pageId, hash, viewer) {
+  await requireEditor(pageId, viewer?.accountId); // editors only, before any change
   const { dismissed } = await getOverrides(pageId);
   await kvs.set(dismissedKey(pageId), removeDismissed(dismissed, String(hash)));
   return { ok: true };
@@ -68,9 +92,10 @@ export async function undismissClaim(pageId, hash) {
 /**
  * Manually link a claim to an issue key. The key must exist AND be visible to
  * the viewer (checked via getIssueForViewer), otherwise an error is thrown.
- * An empty key removes the manual link.
+ * An empty key removes the manual link. Only page editors may link/unlink.
  */
 export async function linkTicket(pageId, hash, rawKey, viewer) {
+  await requireEditor(pageId, viewer?.accountId); // editors only, before any change
   const { links } = await getOverrides(pageId);
   const next = { ...links };
   if (!String(rawKey || '').trim()) {
@@ -97,6 +122,9 @@ async function manualMatch(key, viewer) {
   const detail = classifyIssueDetailed(issue);
   return {
     key: issue.key,
+    // Numeric ids, used only to build Teamwork Graph ARIs (lib/teamworkGraph.js).
+    issueId: issue.id,
+    projectId: issue.projectId,
     summary: issue.summary,
     status: detail.status,
     statusName: issue.statusName,
@@ -166,6 +194,9 @@ export async function matchClaim(claimText, viewer, ctx = createMatchContext()) 
       const detail = classifyIssueDetailed(issue);
       return {
         key: issue.key,
+        // Numeric ids, used only to build Teamwork Graph ARIs (lib/teamworkGraph.js).
+        issueId: issue.id,
+        projectId: issue.projectId,
         summary: issue.summary,
         status: detail.status,
         statusName: issue.statusName,
@@ -245,10 +276,15 @@ export async function pagesForIssue(issueKey) {
  * The analysis runs with the signing user's Jira visibility, so the snapshot
  * (and the issue properties written below) only link tickets they can see.
  *
+ * Only page editors may sign off. The guard runs first, so for anyone else
+ * nothing is written: no snapshot, no index, no Jira issue properties and no
+ * "Not ready to publish" comment.
+ *
  * @param {string} pageId
- * @param {{accountId?:string}} viewer - the signing user
+ * @param {{accountId?:string}} viewer - the signing user (must be able to edit the page)
  */
 export async function signOff(pageId, viewer) {
+  await requireEditor(pageId, viewer?.accountId);
   const accountId = viewer?.accountId || null;
   const analysis = await analysePage(pageId, viewer);
   const previous = await getSnapshot(analysis.pageId);

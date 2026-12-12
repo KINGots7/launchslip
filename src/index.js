@@ -5,11 +5,21 @@
  *                    publishGate
  *  - Jira trigger:   onIssueUpdated (avi:jira:updated:issue)
  *  - UI resolver:    handler (used by the Confluence byline item)
+ *  - Teamwork Graph: owner / team / related work for at-risk and cut claims,
+ *                    added to the byline 'analyse' result and the check-page
+ *                    action only (never sign-off, publish gate or the trigger).
+ *                    Always as the user, fail soft - see lib/teamworkGraph.js.
  *
  * Jira visibility: every user-facing entry point builds a `viewer`
  * ({ accountId }) for the calling user and passes it down to the engine, so
  * only Jira issues that user may browse are ever shown (see lib/jira.js).
  * Entry points that cannot identify the user fail closed.
+ *
+ * Read vs edit: reading entry points (analyse, getSnapshot, check-page,
+ * can-i-say, publish-gate, ...) need READ access to the page. Every mutation
+ * (sign-off, "Not a claim", undo, "Link ticket") additionally needs EDIT access;
+ * that check (requireEditor) lives inside the engine functions themselves, so
+ * no entry point can skip it.
  */
 import * as ResolverPkg from '@forge/resolver';
 import { kvs } from '@forge/kvs';
@@ -23,7 +33,7 @@ import {
   shouldSkipAlert,
   DEDUP_WINDOW_MS
 } from './lib/slip.js';
-import { getPage, normalisePageId, userCanReadPage, addPageFooterComment, escapeHtml } from './lib/confluence.js';
+import { getPage, normalisePageId, userCanReadPage, userCanEditPage, addPageFooterComment, escapeHtml } from './lib/confluence.js';
 import { getIssue, addJiraComment, getSignoffProperty, setSignoffProperty } from './lib/jira.js';
 import {
   analysePage,
@@ -36,6 +46,7 @@ import {
   undismissClaim,
   linkTicket
 } from './lib/engine.js';
+import { fetchGraphInfo, attachGraphInfo, graphSummary } from './lib/teamworkGraph.js';
 
 /**
  * ESM/CJS interop guard. @forge/resolver is published as CommonJS with
@@ -90,6 +101,22 @@ async function authorisedPageId(payload, context) {
   return { pageId, accountId, viewer: { accountId } };
 }
 
+/**
+ * Add Teamwork Graph context (claim.graph) to the not-shipped claims of an
+ * analysis. Runs AS THE USER and never throws: on any failure the claims get
+ * graph: null. Readiness and the gate are computed from status only, so they
+ * are unaffected. Without a cloudId the lookup is skipped (graph: null).
+ */
+async function withGraph(analysis, cloudId) {
+  const graphs = await fetchGraphInfo(analysis.claims, { cloudId });
+  return { ...analysis, claims: attachGraphInfo(analysis.claims, graphs) };
+}
+
+/** cloudId of the site for a Rovo action (from the context argument or payload). */
+function cloudIdFrom(payload, context) {
+  return context?.cloudId || payload?.context?.cloudId || null;
+}
+
 /** Wrap a Rovo action so failures become a readable message instead of a crash. */
 function rovoAction(fn) {
   return async (payload, context) => {
@@ -125,7 +152,10 @@ function summarise(analysis) {
       manualLink: Boolean(c.match && c.match.manual),
       lowConfidence: !c.match || c.match.confidence < 0.67,
       otherCandidates: c.candidates.filter((x) => !c.match || x.key !== c.match.key).map((x) => `${x.key} (${x.summary}, ${x.confidence})`),
-      saferWording: c.saferWording
+      saferWording: c.saferWording,
+      // Short Teamwork Graph line for at-risk / cut claims (only set when
+      // there is data), e.g. "Owner: Ana · Team: Payments · blocked by PAY-9 (In Progress)".
+      teamworkGraph: c.status !== 'shipped' ? graphSummary(c.graph) || undefined : undefined
     }))
   };
 }
@@ -137,7 +167,8 @@ function summarise(analysis) {
 /** Analyse a page: per-claim status, linked ticket, readiness and safer wording. */
 export const checkPage = rovoAction(async (payload, context) => {
   const { pageId, viewer } = await authorisedPageId(payload, context);
-  return summarise(await analysePage(pageId, viewer));
+  const analysis = await analysePage(pageId, viewer);
+  return summarise(await withGraph(analysis, cloudIdFrom(payload, context)));
 });
 
 /** Only list the claims (no Jira lookups). */
@@ -192,6 +223,10 @@ async function canISayFor(rawClaim, viewer) {
  * Sign off a page: freeze claims so later slips trigger alerts.
  * A blocked page is still signed off, but engine.signOff() also posts a
  * "Not ready to publish" footer comment; the gate is returned for the agent.
+ *
+ * Permissions: authorisedPageId() checks the caller can READ the page, then
+ * engine.signOff() refuses unless they can also EDIT it (before any write,
+ * Jira issue property or banner). The refusal reaches the agent as { error }.
  */
 export const signOffAction = rovoAction(async (payload, context) => {
   const { pageId, viewer } = await authorisedPageId(payload, context);
@@ -438,34 +473,56 @@ function contextPageId(req) {
   return String(id);
 }
 
-// Analysis plus the publish gate, so the byline can show "Blocked" / "Ready".
+// Analysis plus the publish gate, so the byline can show "Blocked" / "Ready",
+// plus canEdit so the UI can hide sign-off / override buttons for read-only
+// viewers. canEdit is ONLY a UI hint: the engine re-checks on every mutation.
+// The permission check runs in parallel with the analysis (one call per analyse).
+// Teamwork Graph context (owner / team / related work) is added to at-risk and
+// cut claims as claim.graph (as the user, fail soft, ~4s budget).
 resolver.define('analyse', async (req) => {
-  const analysis = await analysePage(contextPageId(req), contextViewer(req));
-  return { ...analysis, gate: computeGate(analysis.claims) };
+  const pageId = contextPageId(req);
+  const viewer = contextViewer(req);
+  const [analysis, canEdit] = await Promise.all([
+    analysePage(pageId, viewer).then((a) => withGraph(a, req.context?.cloudId)),
+    userCanEditPage(pageId, viewer.accountId)
+  ]);
+  return { ...analysis, gate: computeGate(analysis.claims), canEdit: canEdit === true };
 });
 
 // Sign-off from the byline button. Same behaviour as the Rovo action: a blocked
 // page is still signed off, and engine.signOff() posts the not-ready comment.
+// engine.signOff() refuses non-editors before changing anything.
 resolver.define('signOff', async (req) => {
   const { snapshot, readiness, gate, bannerPosted } = await signOff(contextPageId(req), contextViewer(req));
   return { snapshot, readiness, gate, bannerPosted };
 });
 
-resolver.define('getSnapshot', async (req) => getSnapshot(contextPageId(req)));
+// Existing sign-off (or null) plus canEdit (same fail-closed check as analyse).
+resolver.define('getSnapshot', async (req) => {
+  const pageId = contextPageId(req);
+  const [snapshot, canEdit] = await Promise.all([getSnapshot(pageId), userCanEditPage(pageId, contextViewer(req).accountId)]);
+  return { snapshot, canEdit: canEdit === true };
+});
 
 // Writer overrides. The page id always comes from the byline context (never
 // the payload), so a user can only change overrides for the page they are on.
-resolver.define('dismissClaim', async (req) => dismissClaim(contextPageId(req), requireHash(req)));
-resolver.define('undismissClaim', async (req) => undismissClaim(contextPageId(req), requireHash(req)));
+// The engine functions refuse unless the user can edit that page.
+resolver.define('dismissClaim', async (req) => dismissClaim(contextPageId(req), requireHash(req), contextViewer(req)));
+resolver.define('undismissClaim', async (req) => undismissClaim(contextPageId(req), requireHash(req), contextViewer(req)));
 resolver.define('linkTicket', async (req) =>
   linkTicket(contextPageId(req), requireHash(req), req.payload?.key, contextViewer(req))
 );
 
-/** Validate the claimHash sent by the byline (format produced by overrides.claimHash). */
-function requireHash(req) {
-  const hash = String(req.payload?.claimHash || '');
+/** Validate a claimHash (format produced by overrides.claimHash). */
+function validHash(raw) {
+  const hash = String(raw || '');
   if (!/^h[0-9a-f]{8}$/.test(hash)) throw new Error('Invalid claim reference.');
   return hash;
+}
+
+/** Validate the claimHash sent by the byline. */
+function requireHash(req) {
+  return validHash(req.payload?.claimHash);
 }
 
 export const handler = resolver.getDefinitions();

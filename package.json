@@ -15,5 +15,8 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "lint": "forge lint"
+  },
+  "devDependencies": {
+    "graphql": "^17.1.0"
   }
 }

@@ -4,6 +4,8 @@
  * Shows a publish gate indicator (Blocked / Ready to publish) at the top, the
  * page's launch readiness, every feature claim with its Jira ticket,
  * safer wording for claims that are not shipped, and a "Sign off" button.
+ * Sign-off and the claim overrides are only shown to page editors
+ * (analysis.canEdit from the resolver); the backend enforces the same rule.
  * Only @forge/react components are used (UI Kit cannot render HTML tags).
  */
 import React, { useEffect, useState } from 'react';
@@ -91,20 +93,59 @@ function matchDetails(match) {
 }
 
 /**
+ * Teamwork Graph context for an at-risk / cut claim (claim.graph from the
+ * resolver): "Owner: <name> · Team: <a, b>" and "Related work: KEY (status) ...".
+ * Renders nothing when there is no graph data (null, or all parts empty), so
+ * the row looks exactly as before when Teamwork Graph is unavailable.
+ */
+const GraphInfo = ({ graph, siteUrl }) => {
+  if (!graph) return null;
+  const owner = graph.owner && graph.owner.name ? `${graph.owner.name}${graph.owner.role === 'reporter' ? ' (reporter)' : ''}` : null;
+  const teams = Array.isArray(graph.teams) ? graph.teams : [];
+  const related = Array.isArray(graph.related) ? graph.related : [];
+  // "Owner: Ana · Team: Payments, Web" - only the parts we have.
+  const people = [owner ? `Owner: ${owner}` : null, teams.length ? `Team: ${teams.join(', ')}` : null].filter(Boolean).join(' · ');
+  if (!people && related.length === 0) return null;
+  return (
+    <Stack space="space.025">
+      {people ? (
+        <Text size="small">
+          <Em>{people}</Em>
+        </Text>
+      ) : null}
+      {related.length > 0 ? (
+        <Inline space="space.050" alignBlock="center" shouldWrap>
+          <Text size="small">Related work:</Text>
+          {related.map((r) => (
+            <Inline key={`${r.relation}-${r.key}`} space="space.025" alignBlock="center">
+              <Link href={issueUrl(siteUrl, r.key)} openNewTab>
+                {r.key}
+              </Link>
+              <Text size="small">{`(${[r.relation !== 'related' ? r.relation : null, r.statusName].filter(Boolean).join(', ') || 'related'})`}</Text>
+            </Inline>
+          ))}
+        </Inline>
+      ) : null}
+    </Stack>
+  );
+};
+
+/**
  * One claim row: coloured status Lozenge, sentence, ticket link, safer wording,
  * plus "Not a claim" (dismiss) and "Link ticket" (manual issue key) controls.
  * Controls are only shown where the writer may need to act: at-risk / cut claims,
  * and shipped claims that were linked manually (so a wrong manual link can be fixed).
+ * Read-only viewers (canEdit false) never see the controls.
  */
-const ClaimRow = ({ claim, siteUrl, onDismiss, onLink, busy }) => {
+const ClaimRow = ({ claim, siteUrl, onDismiss, onLink, busy, canEdit }) => {
   const [linking, setLinking] = useState(false);
   const [key, setKey] = useState(claim.match && claim.match.manual ? claim.match.key : '');
   const [linkError, setLinkError] = useState(null);
   const isManual = Boolean(claim.match && claim.match.manual);
   const isShipped = claim.status === 'shipped';
   // Shipped claims need no action, unless the writer linked them by hand and may want to correct it.
-  const showDismiss = !isShipped;
-  const showLink = !isShipped || isManual;
+  const showDismiss = canEdit && !isShipped;
+  const showLink = canEdit && (!isShipped || isManual);
 
   const saveLink = async () => {
     setLinkError(null);
@@ -139,12 +180,14 @@ const ClaimRow = ({ claim, siteUrl, onDismiss, onLink, busy }) => {
             <Em>No matching ticket (counts as at risk).</Em>
           </Text>
         )}
+        {/* Owner / team / related work from Teamwork Graph (at-risk and cut claims only). */}
+        {!isShipped && claim.match ? <GraphInfo graph={claim.graph} siteUrl={siteUrl} /> : null}
         {claim.saferWording ? (
           <Text>
             <Strong>Safer:</Strong> <Em>{claim.saferWording}</Em>
           </Text>
         ) : null}
-        {linking ? (
+        {linking && canEdit ? (
           <Inline space="space.050" alignBlock="center">
             <Textfield
               name={`link-${claim.hash}`}
@@ -193,11 +236,12 @@ const App = () => {
   const [showDismissed, setShowDismissed] = useState(false);
 
   // Load the analysis and any existing sign-off when the byline popup opens.
+  // getSnapshot returns { snapshot, canEdit }; canEdit is taken from analyse.
   useEffect(() => {
     Promise.all([invoke('analyse'), invoke('getSnapshot')])
       .then(([a, s]) => {
         setAnalysis(a);
-        setSnapshot(s);
+        setSnapshot(s ? s.snapshot : null);
       })
       .catch((err) => setError(err.message || String(err)));
     // siteUrl is optional: links fall back to a relative /browse/KEY.
@@ -255,6 +299,8 @@ const App = () => {
 
   const { readiness, claims, gate } = analysis;
   const dismissed = analysis.dismissed || [];
+  // Only page editors may sign off or change claims (fail closed if missing).
+  const canEdit = analysis.canEdit === true;
   return (
     <Stack space="space.150">
       <PublishGate gate={gate} />
@@ -288,7 +334,15 @@ const App = () => {
       ) : (
         <Stack space="space.100">
           {claims.map((claim) => (
-            <ClaimRow key={claim.hash || claim.id} claim={claim} siteUrl={siteUrl} onDismiss={onDismiss} onLink={onLink} busy={busy} />
+            <ClaimRow
+              key={claim.hash || claim.id}
+              claim={claim}
+              siteUrl={siteUrl}
+              onDismiss={onDismiss}
+              onLink={onLink}
+              busy={busy}
+              canEdit={canEdit}
+            />
           ))}
         </Stack>
       )}
@@ -307,9 +361,11 @@ const App = () => {
                   <Text>
                     <Strike>{d.text}</Strike>
                   </Text>
-                  <Button spacing="compact" appearance="subtle" onClick={() => onUndismiss(d.hash)} isDisabled={busy}>
-                    Undo
-                  </Button>
+                  {canEdit ? (
+                    <Button spacing="compact" appearance="subtle" onClick={() => onUndismiss(d.hash)} isDisabled={busy}>
+                      Undo
+                    </Button>
+                  ) : null}
                 </Inline>
               ))
             : null}
@@ -334,11 +390,17 @@ const App = () => {
         </SectionMessage>
       ) : null}
 
-      <Inline>
-        <Button appearance="primary" spacing="compact" onClick={onSignOff} isDisabled={signing}>
-          {signing ? 'Signing off…' : snapshot ? 'Sign off again' : 'Sign off'}
-        </Button>
-      </Inline>
+      {canEdit ? (
+        <Inline>
+          <Button appearance="primary" spacing="compact" onClick={onSignOff} isDisabled={signing}>
+            {signing ? 'Signing off…' : snapshot ? 'Sign off again' : 'Sign off'}
+          </Button>
+        </Inline>
+      ) : (
+        <Text>
+          <Em>Only page editors can sign off or change claims.</Em>
+        </Text>
+      )}
     </Stack>
   );
 };

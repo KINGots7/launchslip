@@ -1,0 +1,4324 @@
+schema {
+  query: Query
+}
+
+"""
+Internal mapping metadata used to declare which AGG response path is required for a TWG field.
+Repeat this directive when a TWG field depends on multiple AGG paths.
+"""
+directive @aggField(nested: Boolean = false, path: [String!]!) repeatable on FIELD_DEFINITION
+
+"Internal mapping metadata used to represent the root of a dynamically generated AGG query"
+directive @aggRoot(operation: String!, path: [AggRootField!]!, variables: [AggVariable!]) on OBJECT
+
+"""
+Declares the data classification of a field's value. Required on every field of a type backed by a
+third-party data source so that classification is a deliberate decision when fields are added.
+"""
+directive @dataClassification(label: DataClassificationLabel!) on FIELD_DEFINITION
+
+"This directive allows results to be deferred during execution"
+directive @defer(
+    "Deferred behaviour is controlled by this argument"
+    if: Boolean! = true,
+    "A unique label that represents the fragment being deferred"
+    label: String
+  ) on FRAGMENT_SPREAD | INLINE_FRAGMENT
+
+"Marks an element of a GraphQL schema as no longer supported."
+directive @deprecated(
+    "The reason for the deprecation"
+    reason: String! = "No longer supported"
+  ) on FIELD_DEFINITION | ARGUMENT_DEFINITION | ENUM_VALUE | INPUT_FIELD_DEFINITION
+
+"This directive disables error propagation when a non nullable field returns null for the given operation."
+directive @experimental_disableErrorPropagation on QUERY | MUTATION | SUBSCRIPTION
+
+"Directs the executor to include this field or fragment only when the `if` argument is true"
+directive @include(
+    "Included when true."
+    if: Boolean!
+  ) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+
+"Indicates an Input Object is a OneOf Input Object."
+directive @oneOf on INPUT_OBJECT
+
+"Directs the executor to skip this field or fragment when the `if` argument is true."
+directive @skip(
+    "Skipped when true."
+    if: Boolean!
+  ) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+
+"Exposes a URL that specifies the behaviour of this scalar."
+directive @specifiedBy(
+    "The URL that specifies the behaviour of this scalar."
+    url: String!
+  ) on SCALAR
+
+"""
+Base interface for all comment types in the Teamwork Graph.
+Comments represent user-generated responses or discussions attached to other entities like documents, work items, or other comments.
+"""
+interface Comment implements Node {
+  "Unique identifier for the comment. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+}
+
+"""
+Base interface for all document types in the Teamwork Graph.
+Documents represent content items that can be created, edited, and shared across Atlassian products.
+This includes pages, blog posts, attachments, and other content artifacts.
+"""
+interface Document implements Node {
+  "User who originally created this document."
+  author: User
+  "Timestamp when the document was originally created."
+  createdAt: DateTime
+  "Unique identifier for the document. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "User who last modified this document."
+  lastEditor: User
+  "Timestamp of the most recent modification to the document."
+  lastUpdatedAt: DateTime
+  "Title or name of the document. May be empty for documents that don't have explicit titles."
+  title: String
+}
+
+"Base interface for all entities in the Teamwork Graph."
+interface Node {
+  "Unique identifier for the entity. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+}
+
+"Base interface for all user types in the Teamwork Graph."
+interface User implements Node {
+  "Unique identifier for the user. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Display name of the user (e.g., \"John Smith\", \"jane.doe\")."
+  name: String
+}
+
+"""
+Base interface for all video content in the Teamwork Graph.
+Videos represent multimedia content that can be uploaded, shared, and embedded across Atlassian products.
+"""
+interface Video implements Node {
+  "Unique identifier for the video. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+}
+
+"""
+Base interface for all work items in the Teamwork Graph.
+Work items represent trackable units of work such as tasks, issues, or tickets.
+"""
+interface WorkItem implements Node {
+  "Timestamp indicating when the work item was originally created."
+  createdAt: DateTime
+  "Detailed description providing context, requirements, or additional information about the work item."
+  description: String
+  "Unique identifier for the work item. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Human-readable key or identifier for the work item (e.g., \"PROJ-123\", \"TASK-456\")."
+  key: String
+  "Brief title or summary describing what the work item is about."
+  summary: String
+}
+
+union AtlassianGoalByAriResponse = AtlassianGoal
+
+union AtlassianGoalUpdatesResponse = AtlassianGoalUpdate
+
+union AtlassianTeamMembersResponse = AtlassianUser
+
+union AtlassianTeamSpacesResponse = ConfluenceSpace | JiraSpace
+
+union AtlassianUserAssignedJiraWorkItemsResponse = JiraWorkItem
+
+union AtlassianUserContentResponse = ConfluenceBlogPost | ConfluencePage | JiraWorkItem
+
+union AtlassianUserCreatedLoomVideosResponse = LoomVideo
+
+union AtlassianUserGoalsAndProjectsResponse = AtlassianGoal | AtlassianProject
+
+union AtlassianUserInTeamsResponse = AtlassianTeam
+
+union AtlassianUserLinkedExternalCalendarEventsResponse = ExternalCalendarEvent
+
+union AtlassianUserLinkedLoomMeetingsResponse = LoomMeeting
+
+union AtlassianUserLinkedLoomVideosResponse = LoomVideo
+
+union AtlassianUserPullRequestsResponse = ExternalPullRequest
+
+union AtlassianUserReportedJiraWorkItemsResponse = JiraWorkItem
+
+union AtlassianUserWorkItemsResponse = JiraWorkItem
+
+union AtlassianUserWorkQueryResponse = AtlassianGoal | AtlassianHomeComment | AtlassianProject | ConfluenceBlogPost | ConfluenceComment | ConfluencePage | ConfluenceWhiteboard | ExternalBranch | ExternalCalendarEvent | ExternalComment | ExternalCommit | ExternalDesign | ExternalDocument | ExternalPullRequest | JiraWorkItem | JiraWorkItemComment | LoomComment | LoomVideo
+
+union ConfluencePageContributorsResponse = AtlassianUser
+
+union ConfluencePageCreatorResponse = AtlassianUser
+
+union ConfluencePageLinkedConfluencePagesResponse = ConfluencePage
+
+union ConfluencePageOwnersResponse = AtlassianUser
+
+union CypherQueryResultData = AssetsObject | AtlassianGoal | AtlassianGoalUpdate | AtlassianGroup | AtlassianHomeComment | AtlassianHomeTag | AtlassianProject | AtlassianProjectUpdate | AtlassianTeam | AtlassianTeamCustomFieldValue | AtlassianTeamType | AtlassianUser | CompassComponent | CompassComponentLink | CompassScorecard | ConfluenceBlogPost | ConfluenceComment | ConfluenceDatabase | ConfluenceEmbed | ConfluenceFolder | ConfluencePage | ConfluenceSpace | ConfluenceWhiteboard | ExternalBranch | ExternalBuild | ExternalCalendarEvent | ExternalComment | ExternalCommit | ExternalConversation | ExternalCustomerContact | ExternalCustomerOrg | ExternalCustomerOrgCategory | ExternalDashboard | ExternalDataTable | ExternalDeal | ExternalDeployment | ExternalDesign | ExternalDocument | ExternalFeatureFlag | ExternalMessage | ExternalOrganisation | ExternalPosition | ExternalProject | ExternalPullRequest | ExternalRemoteLink | ExternalRepository | ExternalService | ExternalSpace | ExternalVideo | ExternalVulnerability | ExternalWorkItem | ExternalWorker | FocusChangeProposal | FocusFocusArea | FocusFocusAreaStatusUpdate | InferredProject | JiraBoard | JiraSpace | JiraSprint | JiraVersion | JiraWorkItem | JiraWorkItemComment | JiraWorkItemPriority | JiraWorkItemRemoteLink | JiraWorkItemStatus | JiraWorklog | LoomComment | LoomMeeting | LoomMeetingRecurrence | LoomSpace | LoomVideo | OpsgenieTeam | TalentPosition | TalentWorker
+
+"Union type representing all possible return values from a Cypher query column."
+union CypherQueryResultRowItemUnion = CypherQueryResultBooleanObject | CypherQueryResultFloatObject | CypherQueryResultIntObject | CypherQueryResultListNode | CypherQueryResultNode | CypherQueryResultPathObject | CypherQueryResultStringObject | CypherQueryResultTimestampObject
+
+union FocusAreaChildrenResponse = AtlassianGoal | AtlassianProject | FocusFocusArea
+
+union JiraSpaceWorkItemsResponse = JiraWorkItem
+
+union JiraWorkItemCommentsResponse = JiraWorkItemComment
+
+union JiraWorkItemDevelopmentArtifactsResponse = ExternalBranch | ExternalBuild | ExternalCommit | ExternalDeployment | ExternalDesign | ExternalPullRequest | ExternalRepository
+
+union JiraWorkItemGoalsResponse = AtlassianGoal
+
+union JiraWorkItemHierarchyResponse = JiraWorkItem
+
+union JiraWorkItemLinkedExternalDeploymentsResponse = ExternalDeployment
+
+union JiraWorkItemLinkedExternalDesignsResponse = ExternalDesign
+
+union JiraWorkItemLinkedExternalPullRequestsResponse = ExternalPullRequest
+
+union RecentlyViewedResponse = AtlassianGoal | AtlassianProject | ConfluenceBlogPost | ConfluencePage | JiraWorkItem | LoomVideo
+
+union SpaceAtlassianTeamsResponse = AtlassianTeam
+
+"""
+Name: Assets Object
+ATI: ati:cloud:cmdb:object
+Description: Represents an object in Atlassian Assets (CMDB) - a configuration item, asset, or entity
+that is tracked and managed within an Assets schema. Objects are the fundamental building blocks of
+an IT service management configuration management database, representing anything from hardware devices
+to software applications, services, or logical entities.
+"""
+type AssetsObject implements Node {
+  "Timestamp when the object was originally created in the Assets schema."
+  createdAt: DateTime
+  """
+  Human-readable type name that describes what kind of object this represents.
+  Examples: "Server", "Application", "Service", "Person", etc.
+  """
+  displayTypename: String
+  """
+  Unique identifier for the Assets object. This ID is globally unique across the entire Teamwork Graph
+  and follows the ARI format for Assets objects.
+  """
+  id: ID!
+  """
+  Display name or title of the object as shown in the Assets interface.
+  This is the human-readable identifier that users see when browsing or searching for objects.
+  """
+  label: String
+  """
+  Unique key identifier for the object within its schema context.
+  This key is used for internal referencing and may be used in integrations or API calls.
+  """
+  objectKey: String
+  """
+  Sequential identifier assigned to the object for ordering and reference purposes.
+  This provides a predictable numbering scheme within the object type or schema.
+  """
+  sequentialId: String
+  """
+  Timestamp when the object was last modified or updated.
+  This includes changes to the object's attributes, relationships, or metadata.
+  """
+  updatedAt: DateTime
+}
+
+"""
+Name: Atlassian goal
+ATI: ati:cloud:townsquare:goal
+Description: Represents a goal in Atlassian's team directory and goal-tracking platform.
+Goals define objectives that teams or individuals work towards achieving.
+"""
+type AtlassianGoal implements Node {
+  "Indicates whether the goal has been archived. Archived goals are no longer active but remain accessible for historical reference."
+  archived: Boolean
+  "The date and time when the goal was originally created in Atlassian."
+  createdAt: DateTime
+  "A detailed description of what the goal aims to accomplish or achieve."
+  description: String
+  "The end of the range for the due date when the goal should be completed."
+  dueDateEndedAt: DateTime
+  "The start of the range for the due date when the goal should be completed."
+  dueDateStartedAt: DateTime
+  "The type classification of this goal, defining its purpose and behavior (e.g., Goal, Objective, Key Result)."
+  goalType: AtlassianGoalType
+  "ID in an ARI format. An Atlassian Resource Identifier (ARI) is a globally unique identifier used across Atlassian apps and services for the unique identification of content."
+  id: ID!
+  "A unique short key or abbreviation for the goal, typically used for quick identification and referencing."
+  key: String
+  "The display name of the goal, providing a human-readable title for the objective."
+  name: String
+  "The user object representing the owner or person responsible for this goal."
+  owner: User
+  "The ARI of the goal this goal is a sub-goal of, or null for a top-level goal."
+  parentGoalId: ID
+  "The planned or actual start date for when work on the goal began."
+  startedAt: DateTime
+  "The date and time of the most recent update or modification to the goal."
+  updatedAt: DateTime
+  "The URL link to view the goal in the Atlassian web interface."
+  url: URL
+  "The number of users currently watching or following this goal for updates."
+  watcherCount: Int
+  "Indicates whether the current user is watching or following this goal for updates."
+  watching: Boolean
+}
+
+"A typed connection for the exact `atlassianGoalByAri` lookup. Contains zero or one edge."
+type AtlassianGoalByAriConnection {
+  edges: [AtlassianGoalByAriEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianGoalByAriEdge {
+  cursor: String!
+  node: AtlassianGoalByAriResponse!
+}
+
+"""
+Name: Atlassian goal type
+ATI: ati:cloud:goal:goal-type
+Documentation: https://developer.atlassian.com/platform/atlassian-resource-identifier/resource-owners/registry/#ati%3Acloud%3Agoal%3Agoal-type
+Description: Represents a goal type classification in Atlassian—the category or kind of a goal (for example Goal, Objective, Key Result).
+"""
+type AtlassianGoalType implements Node {
+  "The icon key specifying which icon is displayed for the goal type."
+  iconKey: AtlassianGoalIconKey
+  "ID in an ARI format. Goal type resources use ATI `ati:cloud:goal:goal-type`; see the registry link on this object type's documentation."
+  id: ID!
+  "The display name of the goal type when available: custom name value, otherwise localization default text, otherwise the localization message id."
+  name: String
+  "The current state of the goal type, indicating whether it is enabled or disabled."
+  state: AtlassianGoalTypeState
+}
+
+"""
+Name: Atlassian goal update
+ATI: ati:cloud:townsquare:goal-update
+Description: Represents an update or progress report for an Atlassian goal.
+Goal updates track progress, changes in status, or milestone achievements for specific goals.
+"""
+type AtlassianGoalUpdate implements Node {
+  "The date and time when the goal update was originally created."
+  createdAt: DateTime
+  "The user object representing the person who created this goal update."
+  creator: User
+  "The date and time when the goal update was last edited or modified."
+  editedAt: DateTime
+  "ID in an ARI format. An Atlassian Resource Identifier (ARI) is a globally unique identifier used across Atlassian apps and services for the unique identification of content."
+  id: ID!
+  "The user object representing the person who last edited this goal update."
+  lastEditor: User
+  "Indicates whether this update represents a missed scheduled update that was not provided on time."
+  missedUpdate: Boolean!
+  "The new end of the range for the due date, if the goal's due date was updated."
+  newDueDateEndedAt: DateTime
+  "The new start of the range for the due date, if the goal's due date was updated."
+  newDueDateStartedAt: DateTime
+  "The new score or progress value assigned to the goal in this update."
+  newScore: Int!
+  "The new state that the goal was moved to, if the state was changed."
+  newState: GoalState
+  "A text summary or description of the changes made in this goal update."
+  summary: String
+  "The target date for when the goal should be completed or achieved."
+  targetDateAt: DateTime
+  "Indicates whether this update was created by a user or automatically by the system."
+  updateType: UpdateType
+  "The URL link to view the goal update in the Atlassian web interface."
+  url: URL
+}
+
+"A typed connection for the `atlassian_goal_has_atlassian_goal_update` curated relationship."
+type AtlassianGoalUpdatesConnection {
+  edges: [AtlassianGoalUpdatesEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianGoalUpdatesEdge {
+  cursor: String!
+  node: AtlassianGoalUpdatesResponse!
+}
+
+"""
+Name: Atlassian Group
+ATI: ati:cloud:identity:scoped-group
+Description: Represents a group in the Atlassian Identity system.
+Groups are collections of users that can be used for permissions, access control, and organizational structure.
+"""
+type AtlassianGroup implements Node {
+  "Description of the group's purpose or membership criteria."
+  description: String
+  "Unique identifier for the identity group. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Name of the group."
+  name: String
+}
+
+"""
+Name: Atlassian Home comment
+ATI: ati:cloud:townsquare:comment
+Description: Represents a comment made within Atlassian on goals, projects, or updates.
+Atlassian Home comments enable team collaboration and discussion around shared objectives and project activities.
+"""
+type AtlassianHomeComment implements Node {
+  "The text content of the comment, containing the user's message or feedback."
+  commentText: String
+  "The date and time when the comment was originally created."
+  createdAt: DateTime
+  "The user object representing the person who created this comment."
+  creator: User
+  "The date and time when the comment was last edited or modified."
+  editedAt: DateTime
+  "ID in an ARI format. An Atlassian Resource Identifier (ARI) is a globally unique identifier used across Atlassian apps and services for the unique identification of content."
+  id: ID!
+  "The URL link to view the comment in the Atlassian web interface."
+  url: URL
+}
+
+"""
+Name: Atlassian Home tag
+ATI: ati:cloud:townsquare:tag
+Description: Represents a tag in Atlassian used to organize and categorize goals and projects.
+Tags help teams discover and group related work across Atlassian.
+"""
+type AtlassianHomeTag implements Node {
+  "The date and time when the tag was originally created."
+  createdAt: DateTime
+  "A description explaining the purpose or usage of this tag."
+  description: String
+  "ID in an ARI format. An Atlassian Resource Identifier (ARI) is a globally unique identifier used across Atlassian apps and services for the unique identification of content."
+  id: ID!
+  "The display name of the tag."
+  name: String
+  "The URL link to view the tag and the tagged items in the Atlassian web interface."
+  url: URL
+  "The number of times this tag has been used across goals and projects."
+  usageCount: Int
+}
+
+"""
+Name: Atlassian project
+ATI: ati:cloud:townsquare:project
+Description: Represents a project in Atlassian, grouping related work and team activities.
+Projects provide structure for organizing goals, updates, and team collaboration within Atlassian.
+"""
+type AtlassianProject implements Node {
+  "Indicates whether the project has been archived. Archived projects are no longer active but remain accessible for historical reference."
+  archived: Boolean
+  "The date and time when the project was originally created in Atlassian."
+  createdAt: DateTime
+  "A description of how the project's success will be measured or evaluated."
+  descriptionMeasurement: String
+  "A description explaining what the project aims to accomplish or deliver."
+  descriptionWhat: String
+  "A description explaining the reasoning, motivation, or business case behind the project."
+  descriptionWhy: String
+  "The end of the range for the due date for when the project should end."
+  dueDateEndedAt: DateTime
+  "The start of the range for the due date for when the project should end."
+  dueDateStartedAt: DateTime
+  "ID in an ARI format. An Atlassian Resource Identifier (ARI) is a globally unique identifier used across Atlassian apps and services for the unique identification of content."
+  id: ID!
+  "A unique short key or abbreviation for the project, typically used for quick identification and referencing."
+  key: String
+  "The date and time of the most recent update or modification to the project."
+  lastUpdatedAt: DateTime
+  "The display name of the project, providing a human-readable identifier for the project."
+  name: String
+  "The user object representing the owner or person responsible for this project."
+  owner: User
+  "Indicates whether the project is private and has restricted visibility to certain team members."
+  privateProject: Boolean
+  "The planned or actual start date for the project work to begin."
+  startedAt: DateTime
+  "The current status or state of the project (e.g., on track, at risk, done, etc.)."
+  state: AtlassianProjectState
+  "The URL link to view the project in the Atlassian web interface."
+  url: URL
+  "The number of users currently watching or following this project for updates."
+  watcherCount: Int
+  "Indicates whether the current user is watching or following this project."
+  watching: Boolean
+}
+
+"""
+Name: Atlassian project update
+ATI: ati:cloud:townsquare:project-update
+Description: Represents a status update or progress report for an Atlassian project.
+Project updates communicate progress, blockers, or changes in project status to team members and stakeholders.
+"""
+type AtlassianProjectUpdate implements Node {
+  "The date and time when the project update was originally created."
+  createdAt: DateTime
+  "The user object representing the person who created this project update."
+  creator: User
+  "The date and time when the project update was last edited or modified."
+  editedAt: DateTime
+  "ID in an ARI format. An Atlassian Resource Identifier (ARI) is a globally unique identifier used across Atlassian apps and services for the unique identification of content."
+  id: ID!
+  "The user object representing the person who last edited this project update."
+  lastEditor: User
+  "Indicates whether this update represents a missed scheduled update that was not provided on time."
+  missedUpdate: Boolean!
+  "The new end of the range for the due date, if the project's due date was updated."
+  newDueDateEndedAt: DateTime
+  "The new start of the range for the due date, if the project's due date was updated."
+  newDueDateStartedAt: DateTime
+  "The new project phase that the project was moved to, if the phase was changed."
+  newPhase: ProjectPhase
+  "The new project state that the project was moved to, if the state was changed."
+  newState: ProjectState
+  "The new target date for project completion, if the target date was updated."
+  newTargetDateAt: DateTime
+  "The confidence level (as a percentage) in achieving the new target date."
+  newTargetDateConfidence: Int!
+  "The previous end of the range for the due date, before any updates were made."
+  oldDueDateEndedAt: DateTime
+  "The previous start of the range for the due date, before any updates were made."
+  oldDueDateStartedAt: DateTime
+  "The previous project phase, before the project phase was changed."
+  oldPhase: ProjectPhase
+  "The previous project state, before the project state was changed."
+  oldState: ProjectState
+  "The previous target date for project completion, before any updates were made."
+  oldTargetDateAt: DateTime
+  "The previous confidence level (as a percentage) in achieving the target date."
+  oldTargetDateConfidence: Int
+  "A text summary or description of the changes made in this project update."
+  summary: String
+  "Indicates whether this update was created by a user or automatically by the system."
+  updateType: UpdateType
+  "The URL link to view the project update in the Atlassian web interface."
+  url: URL
+}
+
+"""
+Name: Atlassian team
+ATI: ati:cloud:identity:team
+Description: Represents a team within an organization.
+Teams are collections of users that work together on projects and initiatives.
+"""
+type AtlassianTeam implements Node {
+  "Description of the team"
+  description: String
+  "Display name of the team"
+  displayName: String
+  "Unique identifier for the team. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "URL to the large size image of the team avatar image"
+  largeAvatarImageUrl: URL
+  "URL to the large size image of the team header image"
+  largeHeaderImageUrl: URL
+  "Organization ID of the team"
+  organizationId: ID
+  "Link to the team's profile page"
+  profileUrl: URL
+  "URL to the small size image of the team avatar image"
+  smallAvatarImageUrl: URL
+  "URL to the small size image of the team header image"
+  smallHeaderImageUrl: URL
+}
+
+"""
+Name: Atlassian team custom field value
+ATI: ati:cloud:identity:team-custom-field-value
+Description: Represents a custom field value (used for both options and assigned values) within the Atlassian identity team system.
+"""
+type AtlassianTeamCustomFieldValue implements Node {
+  "The unique identifier for the value."
+  id: ID!
+  "The display value."
+  value: String!
+}
+
+"A typed connection returning the members of the specified Atlassian team."
+type AtlassianTeamMembersConnection {
+  edges: [AtlassianTeamMembersEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianTeamMembersEdge {
+  cursor: String!
+  node: AtlassianTeamMembersResponse!
+}
+
+"A typed connection for spaces linked from an Atlassian team."
+type AtlassianTeamSpacesConnection {
+  edges: [AtlassianTeamSpacesEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianTeamSpacesEdge {
+  cursor: String!
+  node: AtlassianTeamSpacesResponse!
+}
+
+"""
+Name: Atlassian team type
+ATI: ati:cloud:identity:team-type
+Description: Represents a team type within an organization.
+Team types categorize teams and define their characteristics within Atlassian's identity system.
+"""
+type AtlassianTeamType implements Node {
+  "The permissions the current user has on this team type."
+  currentUserPermissions: [TeamTypeLevelPermission!]!
+  "Indicates what user type this team type is the default for."
+  defaultFor: TeamTypeDefaultFor
+  "The description of the team type."
+  description: String
+  "Unique identifier for the team type. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "The name of the team type."
+  name: String
+  "The state of the team type."
+  state: TeamTypeState
+  "Whether this team type is verified."
+  verified: Boolean
+}
+
+"""
+Name: Atlassian user
+ATI: ati:cloud:identity:user
+Description: Represents a user with an Atlassian account.
+These are typically human users who have authenticated through Atlassian's identity system.
+"""
+type AtlassianUser implements Node & User {
+  "Identifier for the Atlassian account user."
+  accountId: ID!
+  "Email address associated with the Atlassian account. Used for notifications and account identification."
+  email: String
+  "Unique identifier for the Atlassian account user. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Display name of the Atlassian account user."
+  name: String
+}
+
+"A typed connection for the `atlassian_user_assigned_jira_work_item` curated relationship."
+type AtlassianUserAssignedJiraWorkItemsConnection {
+  edges: [AtlassianUserAssignedJiraWorkItemsEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserAssignedJiraWorkItemsEdge {
+  cursor: String!
+  node: AtlassianUserAssignedJiraWorkItemsResponse!
+}
+
+"A typed connection for content an Atlassian user created, watches or is mentioned in."
+type AtlassianUserContentConnection {
+  edges: [AtlassianUserContentEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserContentEdge {
+  cursor: String!
+  node: AtlassianUserContentResponse!
+}
+
+"A typed connection for the `atlassian_user_created_loom_video` curated relationship."
+type AtlassianUserCreatedLoomVideosConnection {
+  edges: [AtlassianUserCreatedLoomVideosEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserCreatedLoomVideosEdge {
+  cursor: String!
+  node: AtlassianUserCreatedLoomVideosResponse!
+}
+
+"A typed connection for goals and projects owned, contributed to, viewed, or favorited by an Atlassian user."
+type AtlassianUserGoalsAndProjectsConnection {
+  edges: [AtlassianUserGoalsAndProjectsEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserGoalsAndProjectsEdge {
+  cursor: String!
+  node: AtlassianUserGoalsAndProjectsResponse!
+}
+
+"A typed connection for the `atlassian_user_is_in_atlassian_team` curated relationship."
+type AtlassianUserInTeamsConnection {
+  edges: [AtlassianUserInTeamsEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserInTeamsEdge {
+  cursor: String!
+  node: AtlassianUserInTeamsResponse!
+}
+
+"A typed connection for external calendar events linked to an Atlassian user."
+type AtlassianUserLinkedExternalCalendarEventsConnection {
+  edges: [AtlassianUserLinkedExternalCalendarEventsEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserLinkedExternalCalendarEventsEdge {
+  cursor: String!
+  node: AtlassianUserLinkedExternalCalendarEventsResponse!
+}
+
+"A typed connection for Loom meetings with recordings linked to an Atlassian user."
+type AtlassianUserLinkedLoomMeetingsConnection {
+  edges: [AtlassianUserLinkedLoomMeetingsEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserLinkedLoomMeetingsEdge {
+  cursor: String!
+  node: AtlassianUserLinkedLoomMeetingsResponse!
+}
+
+"A typed connection for Loom videos linked to an Atlassian user."
+type AtlassianUserLinkedLoomVideosConnection {
+  edges: [AtlassianUserLinkedLoomVideosEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserLinkedLoomVideosEdge {
+  cursor: String!
+  node: AtlassianUserLinkedLoomVideosResponse!
+}
+
+"A typed connection for pull requests created by or reviewed by an Atlassian user."
+type AtlassianUserPullRequestsConnection {
+  edges: [AtlassianUserPullRequestsEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserPullRequestsEdge {
+  cursor: String!
+  node: AtlassianUserPullRequestsResponse!
+}
+
+"A typed connection for the `atlassian_user_reported_jira_work_item` curated relationship."
+type AtlassianUserReportedJiraWorkItemsConnection {
+  edges: [AtlassianUserReportedJiraWorkItemsEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserReportedJiraWorkItemsEdge {
+  cursor: String!
+  node: AtlassianUserReportedJiraWorkItemsResponse!
+}
+
+"A typed connection for Jira work items the user assigned, created, reported, updated or viewed."
+type AtlassianUserWorkItemsConnection {
+  edges: [AtlassianUserWorkItemsEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserWorkItemsEdge {
+  cursor: String!
+  node: AtlassianUserWorkItemsResponse!
+}
+
+"A typed connection for work-related resources linked to an identity user."
+type AtlassianUserWorkQueryConnection {
+  edges: [AtlassianUserWorkQueryEdge]
+  pageInfo: PageInfo!
+}
+
+type AtlassianUserWorkQueryEdge {
+  cursor: String!
+  node: AtlassianUserWorkQueryResponse!
+}
+
+type CompassChangeMetadata {
+  "The date and time when the resource was originally created."
+  createdAt: DateTime
+  "The user object representing the person who created the resource."
+  createdBy: User
+  "The date and time when the resource was last modified by a user."
+  lastUserModificationAt: DateTime
+  "The user object representing the person who last modified the resource."
+  lastUserModificationBy: User
+}
+
+"""
+Name: Compass component
+ATI: ati:cloud:compass:component
+Description: Represents a software component tracked in Compass, Atlassian's developer experience platform.
+Components define microservices, libraries, or other software artifacts with associated metadata, ownership, and health metrics.
+"""
+type CompassComponent implements Node {
+  "The description of the component."
+  description: String
+  "The unique identifier (ID) of the component."
+  id: ID!
+  "The name of the component."
+  name: String!
+  "The unique identifier (ID) of the team that owns the component."
+  ownerId: ID
+  "The state of the component."
+  state: String
+  "The type of component."
+  typeId: ID!
+  "The URL to the component in Compass."
+  url: URL
+}
+
+"""
+Name: Compass component link
+ATI: ati:cloud:compass:component-link
+Description: Represents a link to an entity or resource on the internet associated with a Compass component.
+"""
+type CompassComponentLink implements Node {
+  "The ARI (ID) of the link."
+  id: ID!
+  "An user-provided name of the link."
+  name: String
+  "The type of link."
+  type: CompassLinkType
+  "An URL to the entity or resource on the internet."
+  url: URL
+}
+
+"""
+Name: Compass scorecard
+ATI: ati:cloud:compass:scorecard
+Description: Represents a scorecard in Compass that evaluates component health and best practices.
+Scorecards define criteria and metrics to assess software quality, security, and operational excellence across components.
+"""
+type CompassScorecard implements Node {
+  "Indicates whether the scorecard can be deactivated or disabled."
+  canDeactivate: Boolean!
+  "Metadata about when and by whom the scorecard was created and last modified."
+  changeMetadata: CompassChangeMetadata!
+  "Labels that categorize components to which this scorecard applies."
+  componentLabels: [String!]
+  "The tiers (e.g., critical, high, medium, low) of components to which this scorecard applies."
+  componentTiers: [String!]
+  "The unique identifiers (IDs) of component types to which this scorecard applies."
+  componentTypeIds: [ID!]!
+  "A detailed description of what the scorecard evaluates and its purpose."
+  description: String
+  "The unique identifier (ID) of the scorecard."
+  id: ID!
+  "The importance level of the scorecard, indicating how it should be applied to components."
+  importance: CompassScorecardImportance!
+  "The display name of the scorecard."
+  name: String!
+  "The user object representing the owner or person responsible for this scorecard."
+  owner: User
+  "The type of scoring strategy used to calculate the scorecard results."
+  scoringStrategyType: String
+  "The current state or status of the scorecard (e.g., active, inactive)."
+  state: String
+  "Configuration that defines the thresholds for different scorecard status levels."
+  statusConfig: CompassScorecardStatusConfig
+  "The type or category of the scorecard."
+  type: String!
+  "The URL to view the scorecard in Compass."
+  url: URL
+  "Indicates whether the scorecard has been verified or validated."
+  verified: Boolean
+}
+
+type CompassScorecardStatusConfig {
+  "The threshold configuration for components that are failing the scorecard criteria."
+  failing: CompassScorecardStatusThreshold!
+  "The threshold configuration for components that need attention to meet scorecard criteria."
+  needsAttention: CompassScorecardStatusThreshold!
+  "The threshold configuration for components that are passing the scorecard criteria."
+  passing: CompassScorecardStatusThreshold!
+}
+
+type CompassScorecardStatusThreshold {
+  "The lower boundary value for this threshold range (inclusive)."
+  lowerBound: Int!
+  "The upper boundary value for this threshold range (inclusive)."
+  upperBound: Int!
+}
+
+"""
+Name: Confluence blog post
+ATI: ati:cloud:confluence:blogpost
+Description: Represents a Confluence blog post - a time-ordered publication within a Confluence space.
+Blog posts are used for announcements, updates, team communications, and time-sensitive content
+that follows a chronological publishing pattern.
+"""
+type ConfluenceBlogPost implements Document & Node {
+  "User who authored this blog post."
+  author: User
+  "Bounded authority category derived from Confluence content signals, when available."
+  authorityCategory: ConfluenceAuthorityCategory
+  """
+  Content body of the blog post in various format representations.
+  Confluence stores content in multiple formats to support different use cases and integrations.
+  """
+  content: ConfluenceBodies
+  "Timestamp when the blog post was originally created or first published."
+  createdAt: DateTime
+  "Unique identifier for the Confluence blog post. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "User who last edited this blog post."
+  lastEditor: User
+  "Timestamp of the most recent modification to the blog post content or metadata."
+  lastUpdatedAt: DateTime
+  "User who owns this blog post."
+  owner: User
+  """
+  The Confluence space that contains this blog post.
+  Provides context and navigation capabilities to the parent space.
+  """
+  space: ConfluenceSpace
+  "Current publication status of the blog post, indicating its lifecycle state and visibility."
+  status: ConfluenceContentStatus
+  "Title of the blog post as displayed in feeds and the blog archive."
+  title: String
+}
+
+"""
+Container for Confluence content in multiple representation formats.
+Confluence stores content in different formats to support various use cases:
+rendering, editing, API consumption, and interoperability.
+"""
+type ConfluenceBodies {
+  """
+  Content in ATLAS_DOC_FORMAT representation.
+  
+  This format is optimized for modern Confluence editing and rendering experiences.
+  It provides a structured document model that supports rich content types,
+  collaborative editing features, and advanced layout capabilities.
+  """
+  atlasDocFormat: ConfluenceBody @aggField(nested : true, path : ["atlasDocFormat"])
+  """
+  Content in STORAGE format representation.
+  
+  This is Confluence's native storage format that preserves the complete content structure
+  including macros, formatting, and metadata. It's the authoritative representation
+  used for persistence and serves as the source of truth for content.
+  """
+  storage: ConfluenceBody @aggField(nested : true, path : ["storage"])
+}
+
+"""
+Individual content body representation in a specific format.
+Each body contains both the format identifier and the actual content data,
+allowing consumers to choose the appropriate representation for their needs.
+"""
+type ConfluenceBody {
+  "Identifier for the content representation format."
+  representation: String @aggField(nested : false, path : ["representation"])
+  "The actual content data in the format specified by the representation field."
+  value: String @aggField(nested : false, path : ["value"])
+}
+
+"""
+Name: Confluence comment
+ATI: ati:cloud:confluence:comment
+Description: Represents a comment on Confluence content for collaboration and feedback.
+Confluence comments enable discussions, reviews, and collaborative editing on pages, blog posts, and other content.
+They facilitate asynchronous communication and provide context-specific feedback directly on content.
+"""
+type ConfluenceComment implements Comment & Node {
+  "Original user who created this Comment."
+  author: User
+  "Body Value of the Comment."
+  bodyStorageValue: String
+  "Unique identifier for the Confluence comment. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "User who most recently modified this Comment."
+  lastEditor: User
+  "Timestamp of the most recent modification to the Comment content, structure, or metadata."
+  lastUpdatedAt: DateTime
+  "Title of the Comment."
+  name: String
+  "Status of the Comment."
+  status: ConfluenceCommentStatus
+  "Web URL associated with the Comment."
+  webUrl: URL
+}
+
+"""
+Name: Confluence database
+ATI: ati:cloud:confluence:database
+Description: Represents a Confluence database for structured data management and organization.
+Databases provide table-like functionality for managing structured information within Confluence spaces,
+enabling teams to track items, manage projects, and organize data in a structured format.
+"""
+type ConfluenceDatabase implements Node {
+  "Original user who created this database."
+  author: User
+  """
+  Content-specific identifier for the database within Confluence.
+  This is distinct from the ARI and used for internal content management.
+  """
+  databaseId: ID!
+  """
+  Unique identifier for the Confluence database. This ID is globally unique across the entire Teamwork Graph.
+  Format: ConfluenceDatabaseARI
+  """
+  id: ID!
+  """
+  User who most recently modified this database.
+  This could include changes to data, structure, or configuration.
+  """
+  lastEditor: User
+  "Timestamp of the most recent modification to the database content, structure, or metadata."
+  lastUpdatedAt: DateTime
+  """
+  User designated as the owner of this database.
+  The owner typically has administrative control over the database structure and permissions.
+  """
+  owner: User
+  "Current publication status of the database, indicating its lifecycle state and visibility."
+  status: ConfluenceContentStatus
+  "Display title of the database as shown in the UI and navigation."
+  title: String
+}
+
+"""
+Name: Confluence embed
+ATI: ati:cloud:confluence:embed
+Description: Represents an embedded content item in Confluence such as third-party integrations or media.
+Embeds allow teams to incorporate external content and services directly into Confluence pages,
+providing seamless integration with other tools and platforms.
+"""
+type ConfluenceEmbed implements Node {
+  "Original User who authored the Embed."
+  author: User
+  "Summary count of comments on the embed."
+  commentCountSummary: Int
+  "Content ID of the Embed."
+  embedId: ID!
+  "Unique identifier for the Confluence embed. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "User who last edited this embed."
+  lastEditor: User
+  "Timestamp of the most recent modification to the embed content or metadata."
+  lastUpdatedAt: DateTime
+  "The owner of the Embed."
+  owner: User
+  "Space that contains the Embed."
+  space: ConfluenceSpace
+  "Current publication status of the embed, indicating its lifecycle state and visibility."
+  status: ConfluenceContentStatus
+  "Title of the Embed."
+  title: String
+  "Content type of the Embed. Will always be \\\"EMBED\\\"."
+  type: ConfluenceContentType
+}
+
+"""
+Name: Confluence folder
+ATI: ati:cloud:confluence:folder
+Description: Represents a folder in Confluence for organizing and grouping related content.
+Folders provide hierarchical structure and navigation within Confluence spaces,
+allowing teams to organize pages, blog posts, and other content into logical groupings.
+"""
+type ConfluenceFolder implements Node {
+  "Original User who authored the Folder."
+  author: User
+  "Content ID of the Folder."
+  folderId: ID!
+  "Unique identifier for the Confluence folder. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "User who last edited this Folder."
+  lastEditor: User
+  "Timestamp of the most recent modification to the Folder content or metadata."
+  lastUpdatedAt: DateTime
+  "The owner of the Folder."
+  owner: User
+  "Blueprint templateEntityId associated with the Content."
+  sourceTemplateEntityId: ID
+  "Space that contains the Folder."
+  space: ConfluenceSpace
+  "Status of the Folder."
+  status: ConfluenceContentStatus
+  "Title of the Folder."
+  title: String
+  "Content type of the Folder. Will always be \\\"FOLDER\\\"."
+  type: ConfluenceContentType
+}
+
+"""
+Name: Confluence page
+ATI: ati:cloud:confluence:page
+Description: Represents a Confluence page - a structured document within a Confluence space.
+Pages are the primary content type in Confluence, used for documentation, knowledge sharing,
+collaboration, and information organization.
+"""
+type ConfluencePage implements Document & Node @aggRoot(operation : "TWG_ConfluencePageService_pages", path : [{field : "confluence"}, {field : "pages", args : [{name : "ids", variable : "ids"}]}]) {
+  "User who originally created this page."
+  author: User @aggField(nested : false, path : ["author", "id"])
+  "Bounded authority category derived from Confluence content signals, when available."
+  authorityCategory: ConfluenceAuthorityCategory @aggField(nested : false, path : ["id"])
+  """
+  Content body of the page in various format representations.
+  Confluence stores content in multiple formats to support different use cases and integrations.
+  """
+  content: ConfluenceBodies @aggField(nested : true, path : ["body"])
+  "Timestamp when the page was originally created."
+  createdAt: DateTime @aggField(nested : false, path : ["createdAt"])
+  """
+  The full edit URL for editing the page.
+  Example: https://mysite.atlassian.net/wiki/pages/edit-v2/10000
+  """
+  editUrl: URL @aggField(nested : false, path : ["links", "base"]) @aggField(nested : false, path : ["links", "editUi"])
+  "Unique identifier for the Confluence page. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @aggField(nested : false, path : ["id"])
+  "User who last edited this page."
+  lastEditor: User @aggField(nested : false, path : ["latestVersion", "author", "id"])
+  "Timestamp of the most recent modification to the page content or metadata."
+  lastUpdatedAt: DateTime @aggField(nested : false, path : ["latestVersion", "createdAt"])
+  "User who owns this page."
+  owner: User @aggField(nested : false, path : ["owner", "id"])
+  "Content ID of the Confluence page."
+  pageId: ID @aggField(nested : false, path : ["pageId"])
+  "The Confluence space that contains this page."
+  space: ConfluenceSpace @aggField(nested : false, path : ["space", "id"])
+  "Current publication status of the page, indicating its lifecycle state and visibility."
+  status: ConfluenceContentStatus @aggField(nested : false, path : ["status"])
+  "Title of the Confluence page as displayed in the UI and page hierarchy."
+  title: String @aggField(nested : false, path : ["title"])
+  """
+  The full web UI URL for viewing the page.
+  Example: https://mysite.atlassian.net/wiki/spaces/TEST/pages/10000/Page+Title
+  """
+  webUrl: URL @aggField(nested : false, path : ["links", "base"]) @aggField(nested : false, path : ["links", "webUi"])
+}
+
+"A typed connection for the `atlassian_user_contributed_to_confluence_page` curated relationship."
+type ConfluencePageContributorsConnection {
+  edges: [ConfluencePageContributorsEdge]
+  pageInfo: PageInfo!
+}
+
+type ConfluencePageContributorsEdge {
+  cursor: String!
+  node: ConfluencePageContributorsResponse!
+}
+
+"A typed connection for the `atlassian_user_created_confluence_page` curated relationship."
+type ConfluencePageCreatorConnection {
+  edges: [ConfluencePageCreatorEdge]
+  pageInfo: PageInfo!
+}
+
+type ConfluencePageCreatorEdge {
+  cursor: String!
+  node: ConfluencePageCreatorResponse!
+}
+
+"A typed connection for the `entity_links_entity` relationship between Confluence pages."
+type ConfluencePageLinkedConfluencePagesConnection {
+  edges: [ConfluencePageLinkedConfluencePagesEdge]
+  pageInfo: PageInfo!
+}
+
+type ConfluencePageLinkedConfluencePagesEdge {
+  cursor: String!
+  node: ConfluencePageLinkedConfluencePagesResponse!
+}
+
+"A typed connection for the `atlassian_user_owns_confluence_page` curated relationship."
+type ConfluencePageOwnersConnection {
+  edges: [ConfluencePageOwnersEdge]
+  pageInfo: PageInfo!
+}
+
+type ConfluencePageOwnersEdge {
+  cursor: String!
+  node: ConfluencePageOwnersResponse!
+}
+
+"""
+Name: Confluence space
+ATI: ati:cloud:confluence:space
+Description: Represents a Confluence space - a container for organizing related content and collaboration.
+Spaces provide structure, permissions, and context for pages, blog posts, and other collaborative content.
+They serve as the top-level organizational unit in Confluence, grouping related work and defining access controls.
+"""
+type ConfluenceSpace implements Node @aggRoot(operation : "TWG_ConfluenceSpaceService_spaces", path : [{field : "confluence"}, {field : "spaces", args : [{name : "ids", variable : "ids"}]}]) {
+  """
+  Alternative identifier or short name for the space.
+  Provides additional flexibility in referencing and organizing spaces.
+  """
+  alias: String @aggField(nested : false, path : ["alias"])
+  "Timestamp when the space was originally created."
+  createdAt: DateTime @aggField(nested : false, path : ["createdDate"])
+  "User who originally created this space."
+  creator: User @aggField(nested : false, path : ["createdBy", "id"])
+  """
+  Descriptive text explaining the purpose and scope of the space.
+  Helps users understand the space's content and intended use.
+  """
+  description: String @aggField(nested : false, path : ["description", "plain"])
+  """
+  Unique identifier for the Confluence space. This ID is globally unique across the entire Teamwork Graph.
+  Format: ConfluenceSpaceARI
+  """
+  id: ID! @aggField(nested : false, path : ["id"])
+  """
+  Short, URL-friendly key that uniquely identifies the space within a Confluence instance.
+  Used in URLs and as a human-readable identifier (e.g., "TEAM" or "DOCS").
+  """
+  key: String @aggField(nested : false, path : ["key"])
+  """
+  Display name of the space as shown in the UI and navigation.
+  This is the primary human-readable identifier for the space.
+  """
+  name: String @aggField(nested : false, path : ["name"])
+  """
+  Current lifecycle status of the space.
+  Indicates whether the space is active (CURRENT) or has been archived (ARCHIVED).
+  """
+  status: ConfluenceSpaceStatus @aggField(nested : false, path : ["status"])
+  """
+  Classification of the space's scope and ownership.
+  GLOBAL spaces are shared team spaces, while PERSONAL spaces belong to individual users.
+  """
+  type: ConfluenceSpaceType @aggField(nested : false, path : ["type"])
+  "Links associated with the Space."
+  webUrl: URL @aggField(nested : false, path : ["links", "base"]) @aggField(nested : false, path : ["links", "webUi"])
+}
+
+"""
+Name: Confluence whiteboard
+ATI: ati:cloud:confluence:whiteboard
+Description: Represents a Confluence whiteboard for visual collaboration and brainstorming.
+Whiteboards provide infinite canvas spaces for diagramming, planning, and collaborative visual work.
+They enable teams to ideate, organize ideas, and create visual representations of complex concepts.
+"""
+type ConfluenceWhiteboard implements Node @aggRoot(operation : "TWG_ConfluenceWhiteboardService_whiteboards", path : [{field : "confluence"}, {field : "whiteboards", args : [{name : "ids", variable : "ids"}], directives : [{name : "optIn", args : [{name : "to", stringValue : "ConfluenceWhiteboardsRelease"}]}]}]) {
+  "Original User who authored the Whiteboard."
+  author: User @aggField(nested : false, path : ["author", "id"])
+  "Body Representation of the Whiteboard."
+  bodyRepresentation: ConfluenceBodyRepresentation @aggField(nested : false, path : ["body", "whiteboardDocFormat", "representation"])
+  "Body Value of the Whiteboard."
+  bodyValue: String @aggField(nested : false, path : ["body", "whiteboardDocFormat", "value"])
+  "Summary count of comments on the whiteboard."
+  commentCountSummary: Int @aggField(nested : false, path : ["commentCountSummary", "total"])
+  "Unique identifier for the Confluence whiteboard. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @aggField(nested : false, path : ["id"])
+  "User who last edited this whiteboard."
+  lastEditor: User @aggField(nested : false, path : ["latestVersion", "author", "id"])
+  "Timestamp of the most recent modification to the whiteboard content or metadata."
+  lastUpdatedAt: DateTime @aggField(nested : false, path : ["latestVersion", "createdAt"])
+  "The owner of the Whiteboard."
+  owner: User @aggField(nested : false, path : ["owner", "id"])
+  "Space that contains the Whiteboard."
+  space: ConfluenceSpace @aggField(nested : false, path : ["space", "id"])
+  "Status of the Whiteboard."
+  status: ConfluenceContentStatus @aggField(nested : false, path : ["status"])
+  "Title of the Whiteboard."
+  title: String @aggField(nested : false, path : ["title"])
+  "Content type of the Whiteboard. Will always be \\\"WHITEBOARD\\\"."
+  type: ConfluenceContentType @aggField(nested : false, path : ["type"])
+  "Content ID of the Whiteboard."
+  whiteboardId: ID! @aggField(nested : false, path : ["whiteboardId"])
+}
+
+"""
+Represents a single column from a Cypher query result row.
+Each column corresponds to one item in the query's RETURN clause, providing both the column name and its value.
+
+This structured approach allows for flexible result handling where the exact return types
+may vary depending on the Cypher query being executed. For example, a query like
+"MATCH (u:User), (t:Team) RETURN u, t, u.name" would produce three columns with keys
+"u", "t", and "u.name" respectively.
+"""
+type CypherQueryColumn {
+  "Field key in cypher return clause"
+  key: String!
+  """
+  The actual value returned for this column.
+  Can be any type supported by Cypher queries (nodes, relationships, properties, etc.).
+  The specific type depends on what was returned by the query.
+  """
+  value: CypherQueryResultRowItemUnion
+}
+
+"""
+Represents a paginated connection of Cypher query results.
+Follows the GraphQL Cursor Connections specification for consistent pagination patterns.
+"""
+type CypherQueryConnection {
+  """
+  List of edges, each containing a cursor and a result node.
+  Each edge represents one row returned by the Cypher query.
+  """
+  edges: [CypherQueryEdge]
+  """
+  Information about pagination state and available pages.
+  Use this to determine if more results are available and to construct pagination queries.
+  """
+  pageInfo: PageInfo!
+}
+
+"""
+Represents a single edge in the Cypher query results connection.
+Contains both the result data and a cursor for pagination.
+"""
+type CypherQueryEdge {
+  """
+  Opaque cursor string that represents this edge's position in the result set.
+  Use this cursor with the 'after' parameter to fetch subsequent pages.
+  """
+  cursor: String!
+  """
+  The actual result data from the Cypher query for this row.
+  Contains all columns returned by the RETURN clause of the query.
+  """
+  node: CypherQueryNode!
+}
+
+"""
+Represents a single row of results from a Cypher query.
+Contains all the columns specified in the query's RETURN clause.
+"""
+type CypherQueryNode {
+  """
+  List of columns returned by the Cypher query for this row.
+  Each column corresponds to an item in the query's RETURN clause.
+  The order matches the order specified in the RETURN statement.
+  """
+  columns: [CypherQueryColumn]
+}
+
+type CypherQueryResultBooleanObject {
+  value: Boolean!
+}
+
+type CypherQueryResultFloatObject {
+  value: Float!
+}
+
+type CypherQueryResultIntObject {
+  value: Int!
+}
+
+"Represents a list of graph nodes returned by a Cypher query."
+type CypherQueryResultListNode {
+  nodes: [CypherQueryResultNode!]!
+}
+
+"""
+Represents a graph node returned by a Cypher query.
+Provides both direct access to the node's ID and the full entity data.
+"""
+type CypherQueryResultNode {
+  """
+  The complete entity data for this graph node.
+  Contains all properties and implements the appropriate TeamworkGraphEntity interface
+  (e.g., AtlassianUser, AtlassianTeam, WorkItem, etc.) based on the node's type.
+  """
+  data: CypherQueryResultData
+  """
+  The unique identifier of the graph node.
+  This ID is also available within the data object, but provided here for convenience.
+  """
+  id: ID!
+}
+
+type CypherQueryResultPathObject {
+  elements: [String!]!
+}
+
+type CypherQueryResultStringObject {
+  value: String!
+}
+
+type CypherQueryResultTimestampObject {
+  value: Long!
+}
+
+"Attendees for ExternalCalendarEvent"
+type ExternalAttendee {
+  "Indicates whether the attendee's participation is optional."
+  isOptional: Boolean @dataClassification(label : UGC)
+  "RSVP response status of the attendee."
+  rsvpStatus: ExternalAttendeeRsvpStatus @dataClassification(label : UGC)
+  "User object representing the attendee."
+  user: User @dataClassification(label : SAFE)
+}
+
+"""
+Name: External branch
+ATI: ati:cloud:graph:branch,ati:cloud:jira:branch
+Description: Represents a code branch from Bitbucket or an external version control system.
+"""
+type ExternalBranch implements Node {
+  "Identifier of the branch in the external system."
+  branchId: ID @dataClassification(label : SAFE)
+  "Identifier of the container (e.g., repository) that holds this branch."
+  containerId: ID @dataClassification(label : SAFE)
+  "URL to create a pull request from this branch."
+  createPullRequestUrl: URL @dataClassification(label : UGC)
+  "Timestamp when the branch was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this branch."
+  createdBy: User @dataClassification(label : SAFE)
+  "Display name of the branch."
+  displayName: String @dataClassification(label : UGC)
+  "Unique identifier for the branch. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the branch."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this branch."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Name of the branch."
+  name: String @dataClassification(label : UGC)
+  "Provider or integration that supplies this branch."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Identifier of the repository containing this branch."
+  repositoryId: ID @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the branch in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External build
+ATI: ati:cloud:graph:build,ati:cloud:jira:build
+Description: Represents a build or deployment from Bitbucket or an external CI/CD system.
+"""
+type ExternalBuild implements Node {
+  "Build number assigned by the CI/CD system."
+  buildNumber: Int @dataClassification(label : SAFE)
+  "Identifier of the container (e.g., pipeline) that holds this build."
+  containerId: ID @dataClassification(label : SAFE)
+  "Timestamp when the build was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created or triggered this build."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the build."
+  description: String @dataClassification(label : UGC)
+  "Display name of the build."
+  displayName: String @dataClassification(label : UGC)
+  "Duration of the build execution in milliseconds."
+  duration: Int @dataClassification(label : SAFE)
+  "Identifier of the build in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the build. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the build."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this build."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Identifier of the pipeline containing this build."
+  pipelineId: ID @dataClassification(label : SAFE)
+  "Provider or integration that supplies this build."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Current state of the build (e.g., \"SUCCESSFUL\", \"FAILED\", \"IN_PROGRESS\", \"CANCELLED\")."
+  state: String @dataClassification(label : UGC)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the build in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External calendar event
+ATI: ati:cloud:graph:calendar-event
+Description: Represents a calendar event from an external scheduling or calendar system.
+Calendar events include meetings, appointments, or scheduled activities integrated from third-party calendar platforms.
+"""
+type ExternalCalendarEvent implements Node {
+  "Indicates whether this is an all-day event (true) or has specific start and end times (false)."
+  allDayEvent: Boolean @dataClassification(label : UGC)
+  "List of attachments for ExternalCalendarEvent"
+  attachments: [ExternalCalendarEventAttachment] @dataClassification(label : UGC)
+  "Number of attendees invited to or participating in the calendar event."
+  attendeeCount: Int @dataClassification(label : UGC)
+  "List of attendees for ExternalCalendarEvent"
+  attendees: [ExternalAttendee] @dataClassification(label : UGC)
+  "Timestamp when the calendar event ends."
+  completedAt: DateTime @dataClassification(label : UGC)
+  "Timestamp when the calendar event was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this calendar event."
+  creator: User @dataClassification(label : SAFE)
+  "Detailed description or agenda of the calendar event."
+  description: String @dataClassification(label : UGC)
+  "Display name or title of the calendar event as shown in the source system."
+  displayName: String @dataClassification(label : UGC)
+  "Type or category of the calendar event."
+  eventType: ExternalEventType @dataClassification(label : SAFE)
+  "Boolean that represents whether exceeds Max Attendees or not"
+  exceedsMaxAttendees: Boolean @dataClassification(label : UGC)
+  "Unique identifier for the calendar event. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "User who last updated this calendar event."
+  lastEditor: User @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the calendar event."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "Address of the location"
+  locationAddress: String @dataClassification(label : PII)
+  "Coordinates of the location"
+  locationCoordinates: String @dataClassification(label : PII)
+  "Name of the location"
+  locationName: String @dataClassification(label : PII)
+  "URL of the location"
+  locationUrl: URL @dataClassification(label : PII)
+  "Identifier of the external provider or integration that supplies this calendar event."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "URL to access a recording of the event, if available."
+  recordingUrl: URL @dataClassification(label : UGC)
+  "Indicates whether this event repeats on a schedule (true) or is a one-time occurrence (false)."
+  recurringEvent: Boolean @dataClassification(label : UGC)
+  "Timestamp when the calendar event starts."
+  startedAt: DateTime @dataClassification(label : UGC)
+  "Direct URL to view or manage the calendar event in its source system."
+  url: URL @dataClassification(label : UGC)
+  "Name of the video conferencing provider used for the event (e.g., \"Zoom\", \"Microsoft Teams\", \"Google Meet\")."
+  videoMeetingProvider: String @dataClassification(label : SAFE)
+  "URL to join the video meeting associated with this calendar event."
+  videoMeetingUrl: URL @dataClassification(label : UGC)
+}
+
+"Attachment for ExternalCalendarEvent"
+type ExternalCalendarEventAttachment {
+  "Size of the attachment in bytes."
+  byteSize: Long @dataClassification(label : SAFE)
+  "MIME type of the attachment indicating its format."
+  mimeType: String @dataClassification(label : SAFE)
+  "URL to a thumbnail image of the attachment, if available."
+  thumbnailUrl: URL @dataClassification(label : UGC)
+  "Title or name of the attachment."
+  title: String @dataClassification(label : UGC)
+  "Direct URL to access or download the attachment."
+  url: URL @dataClassification(label : UGC)
+}
+
+"Represents a chapter within a video."
+type ExternalChapter {
+  "Start time of the chapter in seconds."
+  startTimeInSeconds: Int @dataClassification(label : SAFE)
+  "Title of the chapter."
+  title: String @dataClassification(label : UGC)
+}
+
+"""
+Name: External comment
+ATI: ati:cloud:graph:comment
+Description: Represents a comment from an external system integrated with the Teamwork Graph.
+"""
+type ExternalComment implements Comment & Node {
+  "Identifier of the container (e.g., issue, pull request, document) that holds this comment."
+  containerId: ID @dataClassification(label : SAFE)
+  "Timestamp when the comment was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this comment."
+  createdBy: User @dataClassification(label : SAFE)
+  "Display name or title of the comment."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the comment in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the comment. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the comment."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this comment."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Identifier of the parent comment if this is a reply."
+  parentId: ID @dataClassification(label : SAFE)
+  "Text content of the comment."
+  text: String @dataClassification(label : UGC)
+}
+
+"""
+Name: External commit
+ATI: ati:cloud:graph:commit,ati:cloud:jira:commit
+Description: Represents a code commit from Bitbucket or an external version control system.
+"""
+type ExternalCommit implements Node {
+  "User who authored the commit."
+  author: User @dataClassification(label : SAFE)
+  "Identifier of the commit in the external system."
+  commitId: ID @dataClassification(label : SAFE)
+  "Identifier of the container (e.g., repository) that holds this commit."
+  containerId: ID @dataClassification(label : SAFE)
+  "Timestamp when the commit was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this commit."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description or summary of the commit."
+  description: String @dataClassification(label : UGC)
+  "Short identifier for display purposes (e.g., abbreviated hash)."
+  displayId: ID @dataClassification(label : UGC)
+  "Display name of the commit."
+  displayName: String @dataClassification(label : UGC)
+  "Full hash of the commit."
+  hash: String @dataClassification(label : SAFE)
+  "Unique identifier for the commit. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "User who last updated this commit."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Commit message describing the changes."
+  message: String @dataClassification(label : UGC)
+  "Provider or integration that supplies this commit."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Identifier of the repository containing this commit."
+  repositoryId: ID @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the commit in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"Represents a contributor to a video."
+type ExternalContributor {
+  "Number of interactions by this contributor."
+  interactionCount: Int @dataClassification(label : UGC)
+  "The contributing user."
+  user: User @dataClassification(label : SAFE)
+}
+
+"""
+Name: External conversation
+ATI: ati:cloud:graph:conversation
+Description: Represents a conversation or discussion thread from an external communication platform.
+Conversations include chat threads, forum discussions, or communication channels from third-party messaging systems.
+"""
+type ExternalConversation implements Node {
+  "Timestamp when the conversation was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this conversation."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description or purpose of the conversation."
+  description: String @dataClassification(label : UGC)
+  "Display name of the conversation as shown in the source system."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the conversation in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the conversation. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Indicates whether the conversation has been archived."
+  isArchived: Boolean @dataClassification(label : SAFE)
+  "Timestamp of the last activity in the conversation."
+  lastActiveAt: DateTime @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the conversation."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this conversation."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Number of members in the conversation."
+  memberCount: Int @dataClassification(label : SAFE)
+  "Type of membership (e.g., \"PUBLIC\", \"PRIVATE\", \"DIRECT\")."
+  membershipType: String @dataClassification(label : SAFE)
+  "Identifier of the external provider or integration that supplies this conversation."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Topic or subject of the conversation."
+  topic: String @dataClassification(label : UGC)
+  "Type or classification of the conversation (e.g., \"CHANNEL\", \"DIRECT_MESSAGE\", \"GROUP\")."
+  type: String @dataClassification(label : SAFE)
+  "Direct URL to access or view the conversation in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External customer contact
+ATI: ati:cloud:graph:customer-contact
+Description: Represents a customer contact from an external CRM or business system.
+"""
+type ExternalCustomerContact implements Node {
+  "Name of the account associated with this customer contact."
+  accountName: String @dataClassification(label : PII)
+  "Buyer attributes associated with this customer contact."
+  buyerAttributes: String @dataClassification(label : UGC)
+  "Indicates whether the customer contact can allow portal self-registration."
+  canAllowPortalSelfReg: Boolean @dataClassification(label : UGC)
+  """
+  The status of the Data.com Clean match for that contact record
+  Indicating whether the record has been matched and synchronized with Data.com data
+  """
+  cleanStatus: String @dataClassification(label : UGC)
+  "Source of the customer contact (e.g., how the contact was acquired)."
+  contactSource: String @dataClassification(label : UGC)
+  "User associated with this customer contact."
+  contactUser: User @dataClassification(label : SAFE)
+  "Identifier of the container that holds this customer contact."
+  containerId: ID @dataClassification(label : SAFE)
+  "Timestamp when the customer contact was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this customer contact."
+  createdBy: User @dataClassification(label : SAFE)
+  "Type of customer (e.g., \"PROSPECT\", \"CUSTOMER\", \"PARTNER\")."
+  customerType: String @dataClassification(label : PII)
+  "Description of the customer contact."
+  description: String @dataClassification(label : UGC)
+  "Display name of the customer contact."
+  displayName: String @dataClassification(label : UGC)
+  "Timestamp when the email bounced."
+  emailBouncedAt: DateTime @dataClassification(label : UGC)
+  "Reason for the email bounce."
+  emailBouncedReason: String @dataClassification(label : UGC)
+  "Identifier of the customer contact in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Timestamp of the first call with this customer contact."
+  firstCallAt: DateTime @dataClassification(label : UGC)
+  "Timestamp of the first email sent to this customer contact."
+  firstEmailAt: DateTime @dataClassification(label : UGC)
+  "Indicates whether this customer contact has opted out of email communications."
+  hasOptedOutOfEmail: Boolean @dataClassification(label : UGC)
+  "Indicates whether this customer contact has opted out of fax communications."
+  hasOptedOutOfFax: Boolean @dataClassification(label : UGC)
+  "Unique identifier for the customer contact. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Indicates whether this customer contact should not be called."
+  isDoNotCall: Boolean @dataClassification(label : UGC)
+  "Indicates whether the email for this customer contact has bounced."
+  isEmailBounced: Boolean @dataClassification(label : UGC)
+  "Indicates whether this is a priority record."
+  isPriorityRecord: Boolean @dataClassification(label : UGC)
+  "Timestamp of the most recent update to the customer contact."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this customer contact."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Timestamp when this customer contact was last viewed."
+  lastViewedAt: DateTime @dataClassification(label : UGC)
+  "Source of the lead for this customer contact."
+  leadSource: String @dataClassification(label : UGC)
+  "Users who own this customer contact."
+  owners: [User] @dataClassification(label : SAFE)
+  "Identifier of the parent record, if applicable."
+  parentId: ID @dataClassification(label : SAFE)
+  "Preferred language of the customer contact."
+  preferredLanguage: String @dataClassification(label : PII)
+  "Provider or integration that supplies this customer contact."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the customer contact in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External customer org
+ATI: ati:cloud:graph:customer-org
+Description: Represents a customer organization from an external CRM or business system.
+"""
+type ExternalCustomerOrg implements Node {
+  "Type of account (e.g., \"ENTERPRISE\", \"SMB\", \"TRIAL\")."
+  accountType: String @dataClassification(label : UGC)
+  "Country where the customer organization is located."
+  country: String @dataClassification(label : PII)
+  "Timestamp when the customer organization was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this customer organization."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the customer organization."
+  description: String @dataClassification(label : UGC)
+  "Display name of the customer organization."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the customer organization in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the customer organization. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Industry or sector of the customer organization."
+  industry: String @dataClassification(label : PII)
+  "Timestamp of the most recent update to the customer organization."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this customer organization."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Identifier of the parent organization, if applicable."
+  parentId: ID @dataClassification(label : SAFE)
+  "Provider or integration that supplies this customer organization."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the customer organization in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External customer org category
+ATI: ati:cloud:graph:customer-org-category
+Description: Represents a category used to classify customer organizations from an external system.
+"""
+type ExternalCustomerOrgCategory implements Node {
+  "Type or classification of this category in the source system."
+  categoryType: String @dataClassification(label : UGC)
+  "Identifier of the container entity this category is scoped to, if applicable."
+  containerId: ID @dataClassification(label : SAFE)
+  "Timestamp when the category was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this category."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the category."
+  description: String @dataClassification(label : UGC)
+  "Display name of the category."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the category in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the customer org category. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Stable key for this category in the source system."
+  key: String @dataClassification(label : UGC)
+  "Timestamp of the most recent update to the category."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this category."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Users designated as owners of this category in the external system."
+  owners: [User] @dataClassification(label : SAFE)
+  "Identifier of the parent category or container, if applicable."
+  parentId: ID @dataClassification(label : SAFE)
+  "Provider or integration that supplies this category."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the category in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External dashboard
+ATI: ati:cloud:graph:dashboard
+Description: Represents a dashboard from an external analytics or reporting system.
+"""
+type ExternalDashboard implements Node {
+  "Timestamp when the dashboard was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this dashboard."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the dashboard."
+  description: String @dataClassification(label : UGC)
+  "Display name of the dashboard."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the dashboard in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the dashboard. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the dashboard."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this dashboard."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Provider or integration that supplies this dashboard."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the dashboard in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External data table
+ATI: ati:cloud:graph:data-table
+Description: Represents a data table from an external database or data management system.
+"""
+type ExternalDataTable implements Node {
+  "Timestamp when the data table was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this data table."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the data table."
+  description: String @dataClassification(label : UGC)
+  "Display name of the data table."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the data table in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the data table. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the data table."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this data table."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Provider or integration that supplies this data table."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Type or classification of the data table."
+  type: String @dataClassification(label : UGC)
+  "Direct URL to view the data table in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External deal
+ATI: ati:cloud:graph:deal
+Description: Represents a business deal or sales opportunity from an external CRM system.
+"""
+type ExternalDeal implements Node {
+  "Name of the account associated with this deal."
+  accountName: String @dataClassification(label : PII)
+  "Primary contact person for this deal."
+  contact: User @dataClassification(label : UGC)
+  "Timestamp when the deal was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this deal."
+  createdBy: User @dataClassification(label : SAFE)
+  "Timestamp when the deal was closed."
+  dealClosedAt: DateTime @dataClassification(label : UGC)
+  "Description of the deal."
+  description: String @dataClassification(label : UGC)
+  "Display name of the deal."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the deal in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the deal. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Indicates whether the deal has been closed (won or lost)."
+  isClosed: Boolean @dataClassification(label : UGC)
+  "Timestamp of the most recent update to the deal."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this deal."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Identifier of the parent deal or opportunity, if applicable."
+  parentId: ID @dataClassification(label : SAFE)
+  "Provider or integration that supplies this deal."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Current stage of the deal in the sales pipeline (e.g., \"QUALIFICATION\", \"PROPOSAL\", \"NEGOTIATION\")."
+  stage: String @dataClassification(label : UGC)
+  "Current status of the deal (e.g., \"OPEN\", \"WON\", \"LOST\")."
+  status: String @dataClassification(label : UGC)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the deal in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External deployment
+ATI: ati:cloud:graph:deployment,ati:cloud:jira:deployment
+Description: Represents a deployment from an external CI/CD or deployment system.
+Deployments track the release of software changes to various environments.
+"""
+type ExternalDeployment implements Node {
+  "User who triggered or initiated this deployment action."
+  author: User @dataClassification(label : SAFE)
+  "Identifier of the container (e.g., pipeline) that holds this deployment."
+  containerId: ID @dataClassification(label : SAFE)
+  "Timestamp when the deployment was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created or initiated this deployment."
+  creator: User @dataClassification(label : SAFE)
+  "Sequence number for this deployment, typically incrementing with each new deployment."
+  deploymentSequenceNumber: Int @dataClassification(label : SAFE)
+  "Description of the deployment."
+  description: String @dataClassification(label : UGC)
+  "Display name of the deployment."
+  displayName: String @dataClassification(label : UGC)
+  "Duration of the deployment execution in milliseconds."
+  duration: Int @dataClassification(label : SAFE)
+  "Environment information for where this deployment was executed."
+  environment: ExternalEnvironment @dataClassification(label : SAFE)
+  "Identifier of the deployment in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the deployment. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Label or tag associated with this deployment."
+  label: String @dataClassification(label : UGC)
+  "User who last updated this deployment."
+  lastEditor: User @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the deployment."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "List of users who own this deployment."
+  owners: [User] @dataClassification(label : SAFE)
+  "Pipeline information that contains this deployment."
+  pipeline: ExternalPipeline @dataClassification(label : SAFE)
+  "Provider or integration that supplies this deployment."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Region where the deployment was executed (e.g., \"us-west-2\", \"eu-central-1\")."
+  region: String @dataClassification(label : SAFE)
+  "Current state of the deployment (e.g., \"SUCCESSFUL\", \"FAILED\", \"IN_PROGRESS\", \"CANCELLED\", \"ROLLED_BACK\")."
+  state: ExternalDeploymentState @dataClassification(label : UGC)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the deployment in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External design
+ATI: ati:cloud:graph:design,ati:cloud:jira:design
+Description: Represents a design artifact from an external design or creative tool.
+Designs include mockups, prototypes, wireframes, or visual assets integrated from third-party design platforms.
+"""
+type ExternalDesign implements Node {
+  "Timestamp when the design was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User associated with this design's creation."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description or summary of the design."
+  description: String @dataClassification(label : UGC)
+  "Display name of the design as shown in the source system."
+  displayName: String @dataClassification(label : UGC)
+  """
+  Identifier of the design in the external system.
+  This is the native ID used by the third-party system to reference the design.
+  """
+  externalId: ID @dataClassification(label : SAFE)
+  "URL to an icon or thumbnail image representing the design."
+  iconUrl: URL @dataClassification(label : UGC)
+  "Unique identifier for the design. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the design."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this design."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  """
+  Identifier of the external provider or integration that supplies this design.
+  Links the design to its source system or integration.
+  """
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Current status of the design."
+  status: ExternalDesignStatus @dataClassification(label : SAFE)
+  "Type or classification of the design."
+  type: ExternalDesignType @dataClassification(label : SAFE)
+  "Direct URL to access or view the design in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External document
+ATI: ati:cloud:graph:document,ati:cloud:jira:document
+Description: Represents a document from an external or third-party system integrated with the Teamwork Graph.
+These documents originate from systems outside the core Atlassian product suite but are
+accessible through the unified graph interface.
+"""
+type ExternalDocument implements Document & Node {
+  "User associated with this document's creation."
+  author: User @dataClassification(label : SAFE)
+  """
+  Size of the document in bytes.
+  Useful for storage management and determining download/processing requirements.
+  """
+  byteSize: Long @dataClassification(label : SAFE)
+  "A list of Users who are collaborators on the document"
+  collaborators: [User] @dataClassification(label : SAFE)
+  """
+  Content of the third-party document, including format information and actual content data.
+  Supports multiple content representations to accommodate different source systems.
+  """
+  content: ExternalDocumentContent @dataClassification(label : SAFE)
+  "Timestamp when the document was created or first imported into the Teamwork Graph."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  """
+  Display name of the document as shown in the source system.
+  This may differ from the title and is optimized for UI presentation.
+  """
+  displayName: String @dataClassification(label : UGC)
+  """
+  Identifier of the document in the external system.
+  This is the native ID used by the third-party system to reference the document.
+  """
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the third-party document. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "User who last updated this document's metadata or content."
+  lastEditor: User @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the document or its metadata."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "A list of Users who own the document"
+  owners: [User] @dataClassification(label : SAFE)
+  """
+  Identifier of the external provider or integration that supplies this document.
+  Links the document to its source system or integration.
+  """
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  """
+  Additional identifier used by the third-party system.
+  Provides supplementary identification for systems that use multiple ID schemes.
+  """
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Title of the document from the external system."
+  title: String @dataClassification(label : UGC)
+  """
+  Type or classification of the document in the external system.
+  Examples might include: "DOCUMENT", "SPREADSHEET", "PRESENTATION", "PDF", etc.
+  """
+  type: String @dataClassification(label : SAFE)
+  """
+  Direct URL to access or view the document in its source system.
+  Provides a way to navigate from the Teamwork Graph to the external document.
+  """
+  url: URL @dataClassification(label : UGC)
+}
+
+"Content representation for third-party documents, supporting multiple formats and encodings."
+type ExternalDocumentContent {
+  "Base64-encoded binary content for non-text documents."
+  binary: String @dataClassification(label : UGC)
+  """
+  MIME type indicating the content format and how it should be processed.
+  Examples: "text/plain", "application/pdf", "image/jpeg", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  """
+  mimeType: String @dataClassification(label : SAFE)
+  "Plain text representation of the document content."
+  text: String @dataClassification(label : UGC)
+}
+
+"Represents the environment information for a deployment."
+type ExternalEnvironment {
+  "Display name of the environment."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the environment."
+  id: ID! @dataClassification(label : SAFE)
+  "Type or classification of the environment."
+  type: ExternalEnvironmentType @dataClassification(label : UGC)
+}
+
+"""
+Name: External feature flag
+ATI: ati:cloud:graph:feature-flag,ati:cloud:jira:feature-flag
+Description: Represents a feature flag from an external feature management system.
+Feature flags include toggles, experiments, or configuration flags integrated from third-party feature flagging platforms.
+"""
+type ExternalFeatureFlag implements Node {
+  "Display name of the feature flag."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the feature flag in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the feature flag. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Key or identifier used to reference the feature flag in code."
+  key: String @dataClassification(label : SAFE)
+  "Provider or integration that supplies this feature flag."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+}
+
+"""
+Name: External messages
+ATI: ati:cloud:graph:message
+Description: Represents individual messages from external communication or messaging systems.
+"""
+type ExternalMessage implements Node {
+  "Identifier of the container (e.g., conversation, channel) that holds this message."
+  containerId: ID @dataClassification(label : SAFE)
+  "Timestamp when the message was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this message."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description or summary of the message."
+  description: String @dataClassification(label : UGC)
+  "Display name or title of the message."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the message in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Indicates whether the message is hidden from normal view."
+  hidden: Boolean @dataClassification(label : SAFE)
+  "Unique identifier for the message. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Indicates whether the message is pinned in its conversation or channel."
+  isPinned: Boolean @dataClassification(label : SAFE)
+  "Timestamp of the last activity on this message (e.g., last reply, reaction)."
+  lastActiveAt: DateTime @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the message."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this message."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Identifier of the parent message if this is a reply in a thread."
+  parentId: ID @dataClassification(label : SAFE)
+}
+
+"""
+Name: External organisation
+ATI: ati:cloud:graph:organisation
+Description: Represents an organization from an external business or directory system.
+"""
+type ExternalOrganisation implements Node {
+  "Timestamp when the organisation was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this organisation."
+  createdBy: User @dataClassification(label : SAFE)
+  "Display name of the organisation."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the organisation in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the organisation. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the organisation."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this organisation."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Identifier of the parent organisation, if this is a sub-organisation."
+  parentId: ID @dataClassification(label : SAFE)
+  "Provider or integration that supplies this organisation."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the organisation in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"Represents pipeline information for a deployment."
+type ExternalPipeline {
+  "Display name of the pipeline."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the pipeline."
+  id: ID! @dataClassification(label : SAFE)
+  "URL to view the pipeline in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External position
+ATI: ati:cloud:graph:position
+Description: Represents a job position or role from an external HR or recruitment system.
+"""
+type ExternalPosition implements Node {
+  "Timestamp when the position was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this position."
+  createdBy: User @dataClassification(label : SAFE)
+  "Display name of the position."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the position in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the position. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Job title for this position."
+  jobTitle: String @dataClassification(label : UGC)
+  "Timestamp of the most recent update to the position."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this position."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Identifier of the parent organization or department."
+  parentId: ID @dataClassification(label : SAFE)
+  "Provider or integration that supplies this position."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Current status of the position (e.g., \"OPEN\", \"FILLED\", \"CLOSED\")."
+  status: String @dataClassification(label : UGC)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the position in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External project
+ATI: ati:cloud:graph:project
+Description: Represents a project from an external or third-party project management system integrated with the Teamwork Graph.
+"""
+type ExternalProject implements Node {
+  "User assigned to the project."
+  assignee: User @dataClassification(label : UGC)
+  "Timestamp when the project was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this project."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the project."
+  description: String @dataClassification(label : UGC)
+  "Display name of the project as shown in the source system."
+  displayName: String @dataClassification(label : UGC)
+  "Due date for when the project should be completed."
+  dueAt: DateTime @dataClassification(label : UGC)
+  "Environment associated with the project."
+  environment: String @dataClassification(label : UGC)
+  "Identifier of the project in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the project. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Key or short identifier for the project."
+  key: String @dataClassification(label : SAFE)
+  "Labels associated with the project."
+  labels: [String] @dataClassification(label : UGC)
+  "Timestamp of the most recent update to the project."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this project."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Priority of the project."
+  priority: String @dataClassification(label : UGC)
+  "Provider or integration that supplies this project."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Resolution of the project."
+  resolution: String @dataClassification(label : UGC)
+  "Current status of the project."
+  status: String @dataClassification(label : UGC)
+  "Status category of the project."
+  statusCategory: String @dataClassification(label : UGC)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the project in its source system."
+  url: URL @dataClassification(label : UGC)
+  "Number of votes on the project."
+  votesCount: Int @dataClassification(label : UGC)
+  "Number of watchers on the project."
+  watchersCount: Int @dataClassification(label : UGC)
+}
+
+"""
+Represents an external provider or integration source in the Teamwork Graph.
+Providers are third-party systems or platforms that supply external content and data.
+"""
+type ExternalProvider {
+  "Unique identifier for the external provider."
+  id: ID! @dataClassification(label : SAFE)
+  "URL to the provider's logo image for UI display."
+  logoUrl: URL @dataClassification(label : SAFE)
+  "Display name of the provider (e.g., \"Google Drive\", \"Dropbox\", \"GitHub\")."
+  name: String @dataClassification(label : SAFE)
+}
+
+"""
+Name: External pull request
+ATI: ati:cloud:graph:pull-request,ati:cloud:jira:pull-request
+Description: Represents a pull request from Bitbucket or an external version control system.
+"""
+type ExternalPullRequest implements Node {
+  "User who authored the pull request."
+  author: User @dataClassification(label : SAFE)
+  "Number of comments on the pull request."
+  commentCount: Int @dataClassification(label : SAFE)
+  "Identifier of the container (e.g., repository) that holds this pull request."
+  containerId: ID @dataClassification(label : SAFE)
+  "Timestamp when the pull request was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this pull request."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the pull request."
+  description: String @dataClassification(label : UGC)
+  "Display identifier for the pull request (e.g., PR number)."
+  displayId: ID @dataClassification(label : UGC)
+  "Display name or title of the pull request."
+  displayName: String @dataClassification(label : UGC)
+  "Unique identifier for the pull request. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the pull request."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this pull request."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Provider or integration that supplies this pull request."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Identifier of the pull request in the external system."
+  pullRequestId: ID @dataClassification(label : SAFE)
+  "Identifier of the repository containing this pull request."
+  repositoryId: ID @dataClassification(label : SAFE)
+  "Reviewers requested for this pull request."
+  reviewers: [ExternalReviewer] @dataClassification(label : SAFE)
+  "Current status of the pull request."
+  status: ExternalPullRequestStatus @dataClassification(label : SAFE)
+  "List of actions that can be performed on this pull request."
+  supportedActions: [String] @dataClassification(label : SAFE)
+  "Number of tasks associated with the pull request."
+  tasksCount: Int @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Title of the pull request."
+  title: String @dataClassification(label : UGC)
+  "Direct URL to view the pull request in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External remote link
+ATI: ati:cloud:graph:remote-link,ati:cloud:jira:remote-link
+Description: Represents a remote link from an external system integrated with the Teamwork Graph.
+Remote links connect Atlassian entities (such as Jira issues) to external resources,
+providing visibility into related items across different tools and systems.
+"""
+type ExternalRemoteLink implements Node {
+  "List of action identifiers available for this remote link."
+  actionIds: [String] @dataClassification(label : SAFE)
+  "User assigned to this remote link."
+  assignee: User @dataClassification(label : SAFE)
+  "User who authored this remote link."
+  author: User @dataClassification(label : SAFE)
+  "Category or classification of the remote link."
+  category: String @dataClassification(label : UGC)
+  "Timestamp when the remote link was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this remote link."
+  creator: User @dataClassification(label : SAFE)
+  "Description of the remote link."
+  description: String @dataClassification(label : UGC)
+  "Display name of the remote link as shown in the source system."
+  displayName: String @dataClassification(label : UGC)
+  "Unique identifier for the remote link. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "User who last updated this remote link."
+  lastEditor: User @dataClassification(label : SAFE)
+  "Provider or integration that supplies this remote link."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Identifier of the remote link in the external system."
+  remoteLinkId: String @dataClassification(label : SAFE)
+  "Current status label of the remote link."
+  status: String @dataClassification(label : UGC)
+  "Type or classification of the remote link."
+  type: String @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the remote link."
+  updatedAt: DateTime @dataClassification(label : SAFE)
+  "Direct URL to view the remote link target in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External repository
+ATI: ati:cloud:graph:repository,ati:cloud:jira:repository
+Description: Represents a code repository from Bitbucket or an external version control system.
+"""
+type ExternalRepository implements Node {
+  "Description of the repository avatar or icon."
+  avatarDescription: String @dataClassification(label : UGC)
+  "URL to the repository avatar or icon image."
+  avatarUrl: URL @dataClassification(label : UGC)
+  "User who created this repository."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the repository."
+  description: String @dataClassification(label : UGC)
+  "Display name of the repository."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the repository this was forked from, if applicable."
+  forkOfId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the repository. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the repository."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this repository."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Name of the repository."
+  name: String @dataClassification(label : UGC)
+  "Provider or integration that supplies this repository."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Identifier of the repository in the external system."
+  repositoryId: ID @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the repository in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Represents a reviewer for an external pull request.
+Contains information about the reviewer's approval status and their user details.
+"""
+type ExternalReviewer {
+  """
+  The current approval status of the reviewer for the pull request.
+  Indicates whether the reviewer has approved, requested changes, or has not yet reviewed.
+  """
+  approvalStatus: ExternalApprovalStatus @dataClassification(label : SAFE)
+  """
+  The user who is assigned as a reviewer for the pull request.
+  Contains the reviewer's identity and profile information from the external system.
+  """
+  user: User @dataClassification(label : SAFE)
+}
+
+"""
+Name: External Service
+ATI: ati:cloud:graph:service
+Description: An External Service is a managed solution or component within the DevOps ecosystem
+that automates and streamlines software development, deployment, and operational processes
+"""
+type ExternalService implements Node {
+  "The description of the External Service"
+  description: String @dataClassification(label : UGC)
+  "The External Service ARI"
+  id: ID! @dataClassification(label : SAFE)
+  "The name of the External Service"
+  name: String @dataClassification(label : UGC)
+  """
+  The revision that must be provided when updating an External Service to prevent
+  simultaneous updates from overwriting each other
+  """
+  revisionId: ID @dataClassification(label : SAFE)
+}
+
+"""
+Name: External space
+ATI: ati:cloud:graph:space
+Description: Represents a space or workspace from an external system integrated with the Teamwork Graph.
+Spaces are containers that organize content, projects, or other entities within third-party platforms.
+"""
+type ExternalSpace implements Node {
+  "Timestamp when the space was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this space."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the space."
+  description: String @dataClassification(label : UGC)
+  "Display name of the space as shown in the source system."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the space in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the space. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Key or short identifier for the space."
+  key: String @dataClassification(label : SAFE)
+  "Labels associated with the space."
+  labels: [String] @dataClassification(label : UGC)
+  "Timestamp of the most recent update to the space."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this space."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Provider or integration that supplies this space."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Type of the space (e.g., project space, team space, personal space)."
+  spaceType: String @dataClassification(label : SAFE)
+  "Subtype or classification of the space."
+  subtype: ExternalSpaceSubtype @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Sequence number used for ordering updates."
+  updateSequenceNumber: Long @dataClassification(label : SAFE)
+  "Direct URL to view the space in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External video
+ATI: ati:cloud:graph:video
+Description: Represents a video from an external or third-party system integrated with the Teamwork Graph.
+"""
+type ExternalVideo implements Node {
+  "Chapters within the video."
+  chapters: [ExternalChapter] @dataClassification(label : UGC)
+  "Number of comments on the video."
+  commentCount: Int @dataClassification(label : SAFE)
+  "Contributors to the video."
+  contributors: [ExternalContributor] @dataClassification(label : SAFE)
+  "Timestamp when the video was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this video."
+  createdBy: User @dataClassification(label : SAFE)
+  "Description of the video."
+  description: String @dataClassification(label : UGC)
+  "Display name of the video as shown in the source system."
+  displayName: String @dataClassification(label : UGC)
+  "Duration of the video in seconds."
+  durationInSeconds: Int @dataClassification(label : SAFE)
+  "URL for embedding the video."
+  embedUrl: URL @dataClassification(label : UGC)
+  "Identifier of the video in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Height of the video in pixels."
+  height: Int @dataClassification(label : SAFE)
+  "Unique identifier for the video. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the video."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this video."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Users who own this video."
+  owners: [User] @dataClassification(label : SAFE)
+  "Provider or integration that supplies this video."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "URL of the video's thumbnail image."
+  thumbnailUrl: URL @dataClassification(label : UGC)
+  "Direct URL to view the video in its source system."
+  url: URL @dataClassification(label : UGC)
+  "Width of the video in pixels."
+  width: Int @dataClassification(label : SAFE)
+}
+
+"""
+Name: External vulnerability
+ATI: ati:cloud:graph:vulnerability,ati:cloud:jira:vulnerability
+Description: Represents a security vulnerability from an external security scanning or monitoring system.
+"""
+type ExternalVulnerability implements Node {
+  "Description of the vulnerability."
+  description: String @dataClassification(label : UGC)
+  "Display name of the vulnerability."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the vulnerability in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the vulnerability. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp when the vulnerability was introduced or discovered."
+  introducedAt: DateTime @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the vulnerability."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "Provider or integration that supplies this vulnerability."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Current status of the vulnerability (e.g., \"OPEN\", \"FIXED\", \"ACCEPTED_RISK\")."
+  status: String @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Type or severity of the vulnerability (e.g., \"CRITICAL\", \"HIGH\", \"MEDIUM\", \"LOW\")."
+  type: String @dataClassification(label : SAFE)
+  "Direct URL to view the vulnerability in its source system."
+  url: URL @dataClassification(label : UGC)
+}
+
+"""
+Name: External work item
+ATI: ati:cloud:graph:work-item
+Description: Represents a work item from an external project management or task tracking system.
+External work items include tickets, tasks, or issues integrated from third-party project management platforms.
+"""
+type ExternalWorkItem implements Node {
+  "User assigned to work on this work item."
+  assignee: User @dataClassification(label : UGC)
+  "List of users collaborating on this work item."
+  collaborators: [User] @dataClassification(label : UGC)
+  "Timestamp when the work item was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this work item."
+  creator: User @dataClassification(label : SAFE)
+  "Description or detailed information about the work item."
+  description: String @dataClassification(label : UGC)
+  "Display name or title of the work item."
+  displayName: String @dataClassification(label : UGC)
+  "Due date for when the work item should be completed."
+  dueAt: DateTime @dataClassification(label : UGC)
+  "Indicates whether the number of collaborators exceeds the maximum display limit."
+  exceedsMaxCollaborators: Boolean @dataClassification(label : UGC)
+  "Identifier of the work item in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Unique identifier for the work item. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "User who last edited this work item."
+  lastEditor: User @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the work item."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "Provider or integration that supplies this work item."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Current status of the work item (e.g., \"OPEN\", \"IN_PROGRESS\", \"COMPLETED\")."
+  status: String @dataClassification(label : UGC)
+  "Subtype or classification of the work item."
+  subtype: ExternalWorkItemSubtype @dataClassification(label : SAFE)
+  "Team or group responsible for this work item."
+  team: String @dataClassification(label : UGC)
+  "Direct URL to view the work item in its source system."
+  url: URL @dataClassification(label : UGC)
+  "Project that contains this work item."
+  workItemProject: ExternalWorkItemProject @dataClassification(label : UGC)
+}
+
+type ExternalWorkItemProject {
+  "Unique identifier for the project."
+  id: ID! @dataClassification(label : UGC)
+  "Display name of the project."
+  name: String @dataClassification(label : UGC)
+}
+
+"""
+Name: External worker
+ATI: ati:cloud:graph:worker
+Description: Represents a worker or employee from an external HR or workforce management system.
+"""
+type ExternalWorker implements Node {
+  "Timestamp when the worker record was created."
+  createdAt: DateTime @dataClassification(label : SAFE)
+  "User who created this worker record."
+  createdBy: User @dataClassification(label : SAFE)
+  "Display name of the worker."
+  displayName: String @dataClassification(label : UGC)
+  "Identifier of the worker in the external system."
+  externalId: ID @dataClassification(label : SAFE)
+  "Timestamp when the worker was hired."
+  hiredAt: DateTime @dataClassification(label : SAFE)
+  "Unique identifier for the worker. This ID is globally unique across the entire Teamwork Graph."
+  id: ID! @dataClassification(label : SAFE)
+  "Timestamp of the most recent update to the worker record."
+  lastUpdatedAt: DateTime @dataClassification(label : SAFE)
+  "User who last updated this worker record."
+  lastUpdatedBy: User @dataClassification(label : SAFE)
+  "Provider or integration that supplies this worker."
+  provider: ExternalProvider @dataClassification(label : SAFE)
+  "Additional identifier used by the third-party system."
+  thirdPartyId: ID @dataClassification(label : SAFE)
+  "Direct URL to view the worker in its source system."
+  url: URL @dataClassification(label : UGC)
+  "User account associated with this worker."
+  workerUser: User @dataClassification(label : SAFE)
+}
+
+"A typed connection for resources one hop below a Focus Area."
+type FocusAreaChildrenConnection {
+  edges: [FocusAreaChildrenEdge]
+  pageInfo: PageInfo!
+}
+
+type FocusAreaChildrenEdge {
+  cursor: String!
+  node: FocusAreaChildrenResponse!
+}
+
+"""
+Name: Focus change proposal
+ATI: ati:cloud:mercury:change-proposal
+Description: Represents a change proposal, capturing proposed changes to focus areas including funding, impact, and position details.
+"""
+type FocusChangeProposal implements Node {
+  "The date the Change Proposal was created."
+  createdAt: DateTime!
+  "The description of the Change Proposal."
+  description: String
+  "The Focus Area that the proposal is associated with."
+  focusArea: FocusFocusArea
+  "Funding details for the Change Proposal."
+  funding: FocusChangeProposalFunding
+  "The ARI of the Change Proposal."
+  id: ID!
+  "The expected impact of the Change Proposal. Defaults to 0 if not set."
+  impact: FocusChangeProposalImpact
+  "The name of the Change Proposal."
+  name: String!
+  "Owner of the Change Proposal."
+  owner: User
+  "Positions Requested as part of a Change Proposal"
+  positionDetails: FocusChangeProposalPositionDetails
+  "The Strategic Event that the proposal is associated with."
+  strategicEventId: ID
+  "The date any field on the Change Proposal was last updated."
+  updatedAt: DateTime!
+}
+
+type FocusChangeProposalFunding {
+  "The total funds requested for the Change Proposal."
+  fundsRequested: String
+  "The target benefit of the Change Proposal."
+  targetBenefit: String
+  "The target ROI of the Change Proposal."
+  targetRoi: String
+}
+
+type FocusChangeProposalImpact {
+  key: String!
+  value: Int!
+}
+
+type FocusChangeProposalPositionDetails {
+  "The total number of positions moved plus the total number of new positions requested."
+  positionsImpacted: Int
+  "The total number of positions moved for the Change Proposal."
+  positionsMoved: Int
+  "The total number of positions requested for the Change Proposal."
+  positionsRequested: Int
+}
+
+"""
+Name: Focus focus area
+ATI: ati:cloud:mercury:focus-area
+Description: Represents a focus area from Mercury, aggregating status, metadata, and change summaries.
+"""
+type FocusFocusArea implements Node {
+  "Get aggregated Focus Area status counts"
+  aggregatedFocusAreaStatusCount: FocusFocusAreaStatusCountAggregate
+  "Indicates if Focus Area is Archived"
+  archived: Boolean
+  "The date the Focus Area was created."
+  createdAt: DateTime
+  "Indicates if the focus area is a draft"
+  draft: Boolean
+  "The Focus Area type indicating the Focus Area level in the hierarchy."
+  focusAreaType: String
+  "The health of the Focus Area, e.g. on_track, off_track, at_risk."
+  health: String
+  "The ID of the Focus Area."
+  id: ID!
+  "The name of the Focus Area."
+  name: String
+  "The owner responsible for the Focus Area."
+  owner: User
+  "The ARI of the Focus Area this Focus Area is a child of, or null for a top-level Focus Area."
+  parentFocusAreaId: ID
+  "The status of the Focus Area, e.g. pending, in_progress, completed."
+  status: String
+  "The target delivery date of the Focus Area."
+  targetDate: FocusFocusAreaTargetDate
+  "The date the any field on the Focus Area was last updated."
+  updatedAt: DateTime
+  "URL to the Focus Area"
+  url: URL
+  "Indicates if the current user is watching the Focus Area."
+  watching: Boolean
+}
+
+"Counts by different Focus Area status"
+type FocusFocusAreaStatusCount {
+  "Count of at-risk status"
+  atRisk: Int
+  "Count with completed status"
+  completed: Int
+  "Count of in-progress status"
+  inProgress: Int
+  "Count of off-track status"
+  offTrack: Int
+  "Count of on-track status"
+  onTrack: Int
+  "Count with paused status"
+  paused: Int
+  "Count with pending status"
+  pending: Int
+  "Total count of nodes"
+  total: Int
+}
+
+"Counts by Focus Area Status for a Node"
+type FocusFocusAreaStatusCountAggregate {
+  "Status count aggregations for children"
+  children: FocusFocusAreaStatusCount
+  "Status count aggregations for current node"
+  current: FocusFocusAreaStatusCount
+  "Status count aggregations for current node and children"
+  subtree: FocusFocusAreaStatusCount
+}
+
+"""
+Name: Focus focus area status update
+ATI: ati:cloud:mercury:focus-area-status-update
+Description: Represents a status update for a Focus Area from Mercury, capturing status transitions, health changes, and target date modifications.
+"""
+type FocusFocusAreaStatusUpdate implements Node {
+  "The date the update was created."
+  createdAt: DateTime
+  "The user who created the update."
+  creator: User
+  "The id of the Focus Area that is updated."
+  focusAreaId: ID
+  "The ID of the Focus Area status update."
+  id: ID!
+  "The user who last updated the update. Defaults to creator on create."
+  lastEditor: User
+  "The new Focus Area health if the health was transitioned as part of the update."
+  newHealth: String
+  "The new Focus Area status if the status was transitioned as part of the update."
+  newStatus: String
+  "The new target date if the date was changed as part of the update."
+  newTargetDate: FocusFocusAreaTargetDate
+  "The previous Focus Area health if the health was transitioned as part of the update."
+  previousHealth: String
+  "The previous Focus Area status if the status was transitioned as part of the update."
+  previousStatus: String
+  "The previous target date if the date was changed as part of the update."
+  previousTargetDate: FocusFocusAreaTargetDate
+  "The summary text (ADF) for the update."
+  summary: String
+  "The date the update was last updated (edited). Defaults to createdAt on create."
+  updatedAt: DateTime
+  "The UUID of the Focus Area status update."
+  uuid: ID
+}
+
+type FocusFocusAreaTargetDate {
+  "The target delivery date of the Focus Area."
+  targetDate: DateTime
+  "The target delivery date type."
+  targetDateType: String
+}
+
+"""
+Name: Inferred Project
+ATI: ati:cloud:graph-store:inferred-project
+Description: A project inferred from collaboration across Teamwork Graph entities.
+"""
+type InferredProject implements Node {
+  "The globally unique ARI of the inferred project."
+  id: ID!
+  "A summary of the inferred project."
+  summary: String
+  "The inferred project's display title."
+  title: String
+}
+
+"Represents the four avatar sizes' URL."
+type JiraAvatar {
+  "A large avatar (48x48 pixels)."
+  large: String
+  "A medium avatar (32x32 pixels)."
+  medium: String
+  "A small avatar (24x24 pixels)."
+  small: String
+  "An extra-small avatar (16x16 pixels)."
+  xsmall: String
+}
+
+"""
+Name: Jira board
+ATI: ati:cloud:jira-software:board
+Description: Represents a Jira board used for visualizing and managing work in Scrum or Kanban workflows.
+Boards provide visual interfaces for tracking issue progress and team workflow management.
+"""
+type JiraBoard implements Node {
+  "The frontend URL for accessing this board in the Jira UI."
+  boardFrontendUrl: URL
+  "Type of the board (KANBAN or SCRUM)."
+  boardType: JiraBoardType
+  "The URL string associated with a board in Jira."
+  boardUrl: URL
+  "Whether a user has permission to edit the board settings."
+  canEdit: Boolean
+  "The URL for the icon representing this board (for example, the associated project icon)."
+  iconUrl: URL
+  "Unique identifier for the board. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "The timestamp of this board was last viewed by the current user (reference to Unix Epoch time in ms)."
+  lastViewedTimestamp: Long
+  "The title/name of the board."
+  name: String
+}
+
+"""
+Name: Jira space
+ATI: ati:cloud:jira:project
+Description: Represents a Jira Space (formerly called Project).
+Spaces organize work items, define workflows, and manage team collaboration within Jira.
+"""
+type JiraSpace implements Node {
+  "The avatar of the space."
+  avatar: JiraAvatar
+  "The description of the space."
+  description: String
+  """
+  Global identifier for the space, in the format ari:cloud:jira:{siteId}:project/{projectId}.
+  
+  Note that the ID refers to a Jira Project, the previous name for this type.
+  """
+  id: ID!
+  "The key of the space."
+  key: String!
+  "The space lead."
+  lead: User
+  "The name of the space."
+  name: String!
+  "The browser clickable link of this space."
+  webUrl: URL
+}
+
+"A typed connection for the `jira_space_has_jira_work_item` curated relationship."
+type JiraSpaceWorkItemsConnection {
+  edges: [JiraSpaceWorkItemsEdge]
+  pageInfo: PageInfo!
+}
+
+type JiraSpaceWorkItemsEdge {
+  cursor: String!
+  node: JiraSpaceWorkItemsResponse!
+}
+
+"""
+Name: Jira sprint
+ATI: ati:cloud:jira:sprint
+Description: Represents a sprint in Jira - a fixed time period during which specific work is completed.
+"""
+type JiraSprint implements Node {
+  "The ID of the board that the sprint belongs to."
+  boardId: Long
+  "The board name that the sprint belongs to."
+  boardName: String
+  "Completion date of the sprint."
+  completedAt: DateTime
+  "End date of the sprint."
+  endedAt: DateTime
+  "The goal of the sprint."
+  goal: String
+  "Unique identifier for the sprint. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Sprint name."
+  name: String
+  "The progress of the sprint."
+  sprintProgress: JiraSprintProgress
+  "Start date of the sprint."
+  startedAt: DateTime
+  "Current state of the sprint."
+  state: JiraSprintState
+}
+
+"Represents progress of a sprint."
+type JiraSprintProgress {
+  "Estimation unit of the sprint."
+  estimationType: String
+}
+
+"Represents the category of a status."
+type JiraStatusCategory {
+  "Color of status category."
+  colorName: JiraStatusCategoryColor
+  "Global identifier for the Status Category."
+  id: ID!
+  "A unique key to identify this status category. E.g. new, indeterminate, done."
+  key: String
+  "Name of status category. E.g. New, In Progress, Complete."
+  name: String
+  "Status category id in the digital format."
+  statusCategoryId: ID
+}
+
+"""
+Name: Jira version
+ATI: ati:cloud:jira:version
+Description: Represents a version or release in Jira used for tracking deliverables and milestones.
+"""
+type JiraVersion implements Node {
+  "Version description."
+  description: String
+  "Version icon URL."
+  iconUrl: URL
+  "Unique identifier for the version. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Version name."
+  name: String
+  "Indicates that the version is overdue."
+  overdue: Boolean
+  "The date at which the version was released to customers. Must occur after startDate."
+  releasedAt: DateTime
+  "The date at which work on the version began."
+  startedAt: DateTime
+  "Status to which version belongs to (RELEASED, UNRELEASED, or ARCHIVED)."
+  status: JiraVersionStatus
+  "Version id in the digital format."
+  versionId: ID
+}
+
+"""
+Name: Jira work item
+ATI: ati:cloud:jira:issue
+Description: Represents a work item from Jira (issue, task, story, bug, etc.).
+Extends the base WorkItem interface with Jira-specific fields for user assignments.
+"""
+type JiraWorkItem implements Node & WorkItem {
+  "The user currently assigned to work on this Jira issue. May be null if unassigned."
+  assignee: User
+  "Timestamp indicating when the Jira issue was originally created."
+  createdAt: DateTime
+  "Detailed description of the Jira issue, which may include acceptance criteria, steps to reproduce, etc."
+  description: String
+  "The due date for an issue"
+  dueAt: DateTime
+  "Unique identifier for the Jira work item. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Issue ID in numeric format. E.g. 10000"
+  issueId: ID
+  "The issue type object for an issue"
+  issueType: JiraWorkItemType
+  "Jira issue key (e.g., \"PROJ-123\", \"BUG-456\"). This is the human-readable identifier used in Jira."
+  key: String
+  "The user who reported or created this Jira issue."
+  reporter: User
+  "The resolution date for an issue"
+  resolvedAt: DateTime
+  "The start date for an issue"
+  startedAt: DateTime
+  "The status for an issue"
+  status: JiraWorkItemStatus
+  "Brief title or summary of the Jira issue."
+  summary: String
+  "The browser clickable link of this Issue."
+  webUrl: URL
+}
+
+"""
+Name: Jira work item comment
+ATI: ati:cloud:jira:issue-comment
+Description: Represents a comment on a Jira work item for collaboration and communication.
+"""
+type JiraWorkItemComment implements Comment & Node {
+  "User profile of the original comment author."
+  author: User
+  "The content of the comment in plain text format."
+  content: String
+  "Time of comment creation."
+  createdAt: DateTime
+  "Property to denote if the comment is a deleted root comment. Default value is False."
+  deleted: Boolean
+  "Unique identifier for the comment. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "User profile of the author performing the comment update."
+  lastEditor: User
+  "Parent ID of the child for which data is requested. This should be non-null if a child comment is requested and null if a root comment is requested."
+  threadParentId: ID
+  "Time of last comment update."
+  updatedAt: DateTime
+  "The browser clickable link of this comment."
+  webUrl: URL
+}
+
+"A typed connection for comments on a Jira work item."
+type JiraWorkItemCommentsConnection {
+  edges: [JiraWorkItemCommentsEdge]
+  pageInfo: PageInfo!
+}
+
+type JiraWorkItemCommentsEdge {
+  cursor: String!
+  node: JiraWorkItemCommentsResponse!
+}
+
+"A typed connection for development artifacts, and their repositories, linked from a Jira work item."
+type JiraWorkItemDevelopmentArtifactsConnection {
+  edges: [JiraWorkItemDevelopmentArtifactsEdge]
+  pageInfo: PageInfo!
+}
+
+type JiraWorkItemDevelopmentArtifactsEdge {
+  cursor: String!
+  node: JiraWorkItemDevelopmentArtifactsResponse!
+}
+
+"A typed connection for the `jira_work_item_contributes_to_atlassian_goal` curated relationship."
+type JiraWorkItemGoalsConnection {
+  edges: [JiraWorkItemGoalsEdge]
+  pageInfo: PageInfo!
+}
+
+type JiraWorkItemGoalsEdge {
+  cursor: String!
+  node: JiraWorkItemGoalsResponse!
+}
+
+"A typed connection for Jira work items related to a Jira work item."
+type JiraWorkItemHierarchyConnection {
+  edges: [JiraWorkItemHierarchyEdge]
+  pageInfo: PageInfo!
+}
+
+type JiraWorkItemHierarchyEdge {
+  cursor: String!
+  node: JiraWorkItemHierarchyResponse!
+}
+
+"A typed connection for the `jira_work_item_links_external_deployment` curated relationship."
+type JiraWorkItemLinkedExternalDeploymentsConnection {
+  edges: [JiraWorkItemLinkedExternalDeploymentsEdge]
+  pageInfo: PageInfo!
+}
+
+type JiraWorkItemLinkedExternalDeploymentsEdge {
+  cursor: String!
+  node: JiraWorkItemLinkedExternalDeploymentsResponse!
+}
+
+"A typed connection for the `jira_work_item_links_external_design` curated relationship."
+type JiraWorkItemLinkedExternalDesignsConnection {
+  edges: [JiraWorkItemLinkedExternalDesignsEdge]
+  pageInfo: PageInfo!
+}
+
+type JiraWorkItemLinkedExternalDesignsEdge {
+  cursor: String!
+  node: JiraWorkItemLinkedExternalDesignsResponse!
+}
+
+"A typed connection for the `jira_work_item_links_external_pull_request` curated relationship."
+type JiraWorkItemLinkedExternalPullRequestsConnection {
+  edges: [JiraWorkItemLinkedExternalPullRequestsEdge]
+  pageInfo: PageInfo!
+}
+
+type JiraWorkItemLinkedExternalPullRequestsEdge {
+  cursor: String!
+  node: JiraWorkItemLinkedExternalPullRequestsResponse!
+}
+
+"""
+Name: Jira work item priority
+ATI: ati:cloud:jira:priority
+Description: Represents the priority level assigned to a Jira work item for work prioritization.
+Priorities help teams understand the relative importance and urgency of different work items.
+"""
+type JiraWorkItemPriority implements Node {
+  "The priority color."
+  color: String
+  "The priority icon URL."
+  iconUrl: URL
+  "Unique identifier for the priority. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "The priority name."
+  name: String
+  "The priority ID. E.g. 10000."
+  priorityId: ID
+}
+
+"""
+Name: Jira work item remote link
+ATI: ati:cloud:jira:issue-remote-link
+Description: Represents a remote link on a Jira work item, linking to external resources such as web pages, Confluence pages, or other Jira issues.
+"""
+type JiraWorkItemRemoteLink implements Node {
+  "The Remote Link ARI."
+  id: ID!
+  "Description of the relationship between the issue and the linked item."
+  relationship: String
+  "The title of the item."
+  title: String
+  "The URL of the item."
+  webUrl: URL
+}
+
+"""
+Name: Jira work item status
+ATI: ati:cloud:jira:issue-status
+Description: Represents the status of a Jira work item indicating its current state in the workflow.
+Work item statuses track work progress through defined states like "To Do", "In Progress", or "Done".
+"""
+type JiraWorkItemStatus implements Node {
+  "Optional description of the status."
+  description: String
+  "Unique identifier for the status. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Name of status. E.g. Backlog, Selected for Development, In Progress, Done."
+  name: String
+  "Represents a group of Jira statuses."
+  statusCategory: JiraStatusCategory
+  "Status id in the digital format."
+  statusId: ID
+}
+
+"""
+Represents the type of a Jira work item (e.g., Story, Bug, Task, Epic).
+Work item types categorize work items and define their behavior and fields.
+"""
+type JiraWorkItemType {
+  "Avatar of the issue type."
+  avatar: JiraAvatar
+  "Description of the issue type."
+  description: String
+  "Unique identifier for the issue type. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Name of the issue type. E.g. Story, Bug, Task, Epic."
+  name: String
+}
+
+"""
+Name: Jira worklog
+ATI: ati:cloud:jira:issue-worklog
+Description: Represents time logging entries in Jira for tracking work effort on issues.
+"""
+type JiraWorklog implements Node {
+  "User profile of the original worklog author."
+  author: User
+  "Time of worklog creation."
+  createdAt: DateTime
+  "Unique identifier for the worklog. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "User profile of the author performing the worklog update."
+  lastEditor: User
+  "Date and time when this unit of work was started."
+  startedAt: DateTime
+  "Time spent displays the amount of time logged working on the issue so far."
+  timeSpentInSeconds: Long
+  "Time of last worklog update."
+  updatedAt: DateTime
+  "Identifier for the worklog."
+  worklogId: ID
+}
+
+type Language {
+  "# ISO 639-1 two-letter language code"
+  code: String
+  "Human readable, English name of the language. Example: \"Danish\", \"Armenian\""
+  language: String
+}
+
+"""
+Name: Loom comment
+ATI: ati:cloud:loom:comment
+Description: Represents a comment from Loom video, the video messaging and screen recording platform.
+"""
+type LoomComment implements Comment & Node {
+  "User who created this comment."
+  author: User
+  "The text content of the comment."
+  content: String
+  "Timestamp when the comment was originally created."
+  createdAt: DateTime
+  "Timestamp when the comment was last edited."
+  editedAt: DateTime
+  "Unique identifier for the Loom comment. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Timestamp in seconds indicating when in the video this comment was made."
+  timestamp: Int
+  "Direct URL to the comment."
+  url: URL
+  "User's id who created this comment."
+  userId: ID
+  "Unique identifier for the Loom video. This ID is globally unique across the entire Teamwork Graph."
+  videoId: ID
+}
+
+"""
+Name: Loom meeting
+ATI: ati:cloud:loom:meeting
+Description: Represents a meeting recording from Loom, the video messaging and screen recording platform.
+"""
+type LoomMeeting implements Node {
+  "Timestamp when the meeting ends."
+  endsAt: DateTime
+  "Indicates if the meeting is from an external calendar."
+  external: Boolean
+  "ID of the external calendar event (null for impromptu/unscheduled meetings)."
+  externalCalendarEventId: String
+  "Unique identifier for the Loom meeting. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "The user who owns the recording for the meeting."
+  recorder: User
+  "The recurrence pattern this meeting belongs to, if it is a recurring meeting."
+  recurrence: LoomMeetingRecurrence
+  "Indicates if the meeting is recurring."
+  recurring: Boolean
+  "Source of the meeting (ZOOM, GOOGLE_CALENDAR or MICROSOFT_OUTLOOK)."
+  source: LoomMeetingSource
+  "Timestamp when the meeting starts."
+  startsAt: DateTime
+  "Title of the meeting."
+  title: String!
+  "The Loom video recording associated with this meeting."
+  video: LoomVideo
+}
+
+"""
+Name: Loom meeting recurrence
+ATI: ati:cloud:loom:meeting-recurrence
+Description: Represents a recurrence pattern for Loom meetings, grouping multiple recurring meeting instances.
+"""
+type LoomMeetingRecurrence implements Node {
+  "Unique identifier for the Loom meeting recurrence. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "List of meetings that belong to this recurrence pattern."
+  meetings: [LoomMeeting]
+}
+
+type LoomPhrase {
+  "Name of the person speaking in this phrase."
+  speakerName: String
+  """
+  Timestamp associated with the transcribed phrase.
+  Defaults to 0.0 when the upstream timestamp is missing or nonnumeric.
+  """
+  ts: Float!
+  "The transcribed text content of the phrase."
+  value: String!
+}
+
+"""
+Name: Loom space
+ATI: ati:cloud:loom:space
+Description: Represents a space from Loom, the video messaging and screen recording platform.
+"""
+type LoomSpace implements Node {
+  "Unique identifier for the Loom space. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Display name of the space."
+  name: String!
+  "Direct URL to view the space."
+  url: URL!
+}
+
+type LoomTranscript {
+  "List of transcribed phrases that make up the complete video transcript."
+  phrases: [LoomPhrase!]
+}
+
+"""
+Name: Loom video
+ATI: ati:cloud:loom:video
+Description: Represents a video from Loom, the video messaging and screen recording platform.
+"""
+type LoomVideo implements Node & Video {
+  "Indicates whether the video has been archived."
+  archived: Boolean!
+  "List of user identifiers who are collaborators on this video."
+  collaborators: [String!]
+  "Number of comments posted on this video."
+  commentCount: Int
+  "Indicates whether the video recording has been completed."
+  completed: Boolean!
+  "Timestamp when the video was originally created."
+  createdAt: DateTime
+  "Description or summary of the video content."
+  description: String
+  "Unique identifier for the Loom video. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Indicates whether this video is a meeting recording."
+  meeting: Boolean
+  "Display name or title of the video."
+  name: String!
+  "User who owns this video."
+  owner: User
+  "Duration of the video that can be played, in seconds."
+  playableDuration: Float
+  "Number of reactions (likes, etc.) on this video."
+  reactionCount: Int
+  "Original duration of the source recording, in seconds."
+  sourceDuration: Float
+  "Thumbnail images for the video in different formats."
+  thumbnails: LoomVideoDefaultThumbnailsSources
+  "Transcript of the video content, including spoken text."
+  transcript: LoomTranscript
+  "Language information for the video transcript."
+  transcriptLanguage: Language
+  "Timestamp when the video was last updated."
+  updatedAt: DateTime
+  "Direct URL to view the video."
+  url: URL!
+  "View count statistics for the video."
+  viewCounts: LoomVideoViewCounts
+}
+
+type LoomVideoDefaultThumbnailsSources {
+  "Default thumbnail image URL for the video."
+  default: String
+  "Static thumbnail image URL for the video."
+  static: String
+}
+
+"A typed connection for the Loom meeting and invitees linked to a Loom video."
+type LoomVideoMeetingInviteesConnection {
+  edges: [LoomVideoMeetingInviteesEdge]
+  pageInfo: PageInfo!
+}
+
+type LoomVideoMeetingInviteesEdge {
+  cursor: String!
+  node: LoomVideoMeetingInviteesResult!
+}
+
+type LoomVideoMeetingInviteesResult {
+  invitees: [AtlassianUser!]!
+  meeting: LoomMeeting!
+}
+
+type LoomVideoViewCounts {
+  "Number of distinct viewers who have watched the video."
+  distinct: Int
+  "Total number of views for the video (including repeat views)."
+  total: Int
+}
+
+"Represents a hydrated object fetched by its ARI via the `objects` query field."
+type ObjectResult {
+  """
+  The hydrated object data. The concrete type depends on the object's ATI
+  (e.g., JiraWorkItem, ConfluencePage, AtlassianGoal, etc.).
+  """
+  data: CypherQueryResultData
+  "The ARI of the object."
+  id: ID!
+}
+
+"""
+Name: Opsgenie team
+ATI: ati:cloud:opsgenie:team
+Description: Represents a team in Opsgenie, Atlassian's incident response platform.
+Teams define groups of responders responsible for handling incidents and alerts in Opsgenie.
+"""
+type OpsgenieTeam implements Node {
+  "The date and time when the team was originally created in Opsgenie"
+  createdAt: DateTime
+  "A unique short description for the team"
+  description: String
+  "ID in an ARI format. An Atlassian Resource Identifier (ARI) is a globally unique identifier used across Atlassian apps and services for the unique identification of content."
+  id: ID!
+  "The display name of the team"
+  name: String
+  "The date and time when the team was last updated in Opsgenie"
+  updatedAt: DateTime
+  "A url pointing to the team in Opsgenie"
+  url: URL
+}
+
+"""
+Provides pagination metadata for connection-based queries.
+Follows the GraphQL Cursor Connections specification for consistent pagination behavior.
+"""
+type PageInfo {
+  """
+  Cursor pointing to the last edge in the current page.
+  Use this with the 'after' parameter to fetch the next page of results.
+  Will be null if the page is empty.
+  """
+  endCursor: String
+  """
+  Indicates whether there are more results available after the current page.
+  Use this to determine if a "Next" button or similar pagination control should be shown.
+  """
+  hasNextPage: Boolean!
+  """
+  Indicates whether there are results available before the current page.
+  Use this to determine if a "Previous" button or similar pagination control should be shown.
+  """
+  hasPreviousPage: Boolean!
+  """
+  Cursor pointing to the first edge in the current page.
+  Will be null if the page is empty or if backward pagination is not supported.
+  """
+  startCursor: String
+}
+
+"The root query type that provides entry points into the Teamwork Graph API."
+type Query {
+  "Returns the Atlassian Goal with the supplied ARI through a fixed UGS Cypher lookup."
+  atlassianGoalByAri(after: String, first: Int, id: ID!): AtlassianGoalByAriConnection
+  "Returns updates for the specified Atlassian goal, ordered by most recently updated. The `first` argument defaults to and may not exceed 25."
+  atlassianGoalUpdates(after: String, first: Int, goalId: ID!): AtlassianGoalUpdatesConnection
+  "Returns Atlassian users who belong to the specified Atlassian team. The `first` argument defaults to and may not exceed 25."
+  atlassianTeamMembers(after: String, first: Int, teamAri: ID!): AtlassianTeamMembersConnection
+  "Returns Atlassian teams linked to the specified Jira or Confluence space. The `first` argument defaults to and may not exceed 25."
+  atlassianTeamsBySpace(after: String, first: Int, spaceAri: ID!): SpaceAtlassianTeamsConnection
+  "Returns Jira work items assigned to the specified user. The `first` argument may not exceed 25."
+  atlassianUserAssignedJiraWorkItems(after: String, first: Int, userId: ID!): AtlassianUserAssignedJiraWorkItemsConnection
+  "Returns Confluence pages, Confluence blog posts and Jira work items the specified Atlassian user created, watches or is mentioned in, each once. `roles` limits results to the given relationships and defaults to all of them. `since` is an ISO-8601 duration lookback such as `P7D`; it defaults to `P90D` (90 days). The `first` argument defaults to and may not exceed 25."
+  atlassianUserContent(after: String, first: Int, roles: [AtlassianUserContentRole!], since: String! = "P90D", userId: ID!): AtlassianUserContentConnection
+  "Returns Loom videos created by the specified Atlassian user. The `userId` argument is the user's ARI. The `first` argument defaults to and may not exceed 25."
+  atlassianUserCreatedLoomVideos(after: String, first: Int, userId: ID!): AtlassianUserCreatedLoomVideosConnection
+  "Returns goals and projects owned, contributed to, viewed, or favorited by the specified Atlassian user, optionally filtered by role. The `first` argument defaults to and may not exceed 25."
+  atlassianUserGoalsAndProjects(after: String, first: Int, roles: [AtlassianUserGoalsAndProjectsRole!], userId: ID!): AtlassianUserGoalsAndProjectsConnection
+  "Returns Atlassian teams containing the specified Atlassian user, ordered by most recently updated membership. The `first` argument defaults to and may not exceed 25."
+  atlassianUserInTeams(after: String, first: Int, userId: ID!): AtlassianUserInTeamsConnection
+  "Returns upcoming external calendar events linked from the specified Atlassian user within the supplied ISO-8601 duration window. The `first` argument defaults to and may not exceed 25."
+  atlassianUserLinkedExternalCalendarEvents(after: String, first: Int, userId: ID!, window: String!): AtlassianUserLinkedExternalCalendarEventsConnection
+  "Returns Loom meetings with recordings linked to the specified Atlassian user within the supplied ISO-8601 duration window. The `first` argument defaults to and may not exceed 25."
+  atlassianUserLinkedLoomMeetings(after: String, first: Int, userId: ID!, window: String!): AtlassianUserLinkedLoomMeetingsConnection
+  "Returns Loom videos linked to the specified Atlassian user within the supplied ISO-8601 lookback. The `first` argument defaults to and may not exceed 25."
+  atlassianUserLinkedLoomVideos(after: String, first: Int, since: String!, userId: ID!): AtlassianUserLinkedLoomVideosConnection
+  "Returns pull requests created by or reviewed by the specified Atlassian user, each once, optionally filtered by role. `since` is an ISO-8601 duration lookback such as `P7D`; it defaults to `P90D` (90 days). The `first` argument defaults to and may not exceed 25."
+  atlassianUserPullRequests(after: String, first: Int, roles: [AtlassianUserPullRequestRole!], since: String! = "P90D", userId: ID!): AtlassianUserPullRequestsConnection
+  """
+  Returns resources viewed by the specified identity user within the supplied ISO-8601 duration. The `first`
+  argument defaults to and may not exceed 25.
+  """
+  atlassianUserRecentlyViewed(after: String, first: Int, since: String!, userId: ID!): RecentlyViewedConnection
+  "Returns Jira work items reported by the specified Atlassian user. The `first` argument defaults to and may not exceed 25."
+  atlassianUserReportedJiraWorkItems(after: String, first: Int, userId: ID!): AtlassianUserReportedJiraWorkItemsConnection
+  "Returns Jira work items the specified Atlassian user assigned, created, reported, updated or viewed, each once. `roles` limits results to the given relationships and defaults to all of them. `since` is an ISO-8601 duration lookback such as `P7D`; it defaults to `P90D` (90 days). The `first` argument defaults to and may not exceed 25."
+  atlassianUserWorkItems(after: String, first: Int, roles: [AtlassianUserWorkItemRole!], since: String! = "P90D", userId: ID!): AtlassianUserWorkItemsConnection
+  "Returns work-related resources linked to the specified identity user. The `first` argument defaults to and may not exceed 25."
+  atlassianUserWorkQuery(after: String, first: Int, userId: ID!): AtlassianUserWorkQueryConnection
+  "Returns Atlassian users who contributed to the specified Confluence page. The `first` argument defaults to and may not exceed 25."
+  confluencePageContributors(after: String, first: Int, id: ID!): ConfluencePageContributorsConnection
+  "Returns the Atlassian user who created the specified Confluence page. The `first` argument defaults to and may not exceed 25."
+  confluencePageCreator(after: String, first: Int, id: ID!): ConfluencePageCreatorConnection
+  "Returns Confluence pages linked from the specified Confluence page. The `first` argument may not exceed 25."
+  confluencePageLinkedConfluencePages(after: String, first: Int, id: ID!): ConfluencePageLinkedConfluencePagesConnection
+  "Returns Atlassian users who own the specified Confluence page. The `first` argument defaults to and may not exceed 25."
+  confluencePageOwners(after: String, first: Int, id: ID!): ConfluencePageOwnersConnection
+  """
+  Execute a persisted Cypher query by key. The Cypher text is resolved from the
+  persisted-query catalog.
+  
+  Example usage:
+  ```
+  customQuery(
+    queryKey: "b2c1a0f4-8e21-4c9a-9f0b-3d5e7a1c2b44"
+    queryParams: {"teamId": "ari:cloud:graph::project/123", "status": "OPEN"}
+    first: 10
+  )
+  ```
+  """
+  customQuery(
+    """
+    Cursor for pagination. Use this to fetch results after a specific point.
+    Typically obtained from the endCursor of a previous query's PageInfo.
+    """
+    after: String,
+    """
+    Maximum number of results to return in this page. Must not exceed 25.
+    If not specified, a default of 25 is applied.
+    """
+    first: Int,
+    "Catalog key returned when the Cypher query was submitted."
+    queryKey: String!,
+    """
+    Parameters to bind to placeholders in the persisted Cypher query.
+    Keys correspond to the placeholders in the query
+    
+    URLs can be supplied in place of ARIs under the special "_resolveFromUrl" key, e.g.
+    {"_resolveFromUrl": {"projectId": "https://example.atlassian.net/browse/PROJ"}}.
+    Each URL (or list of URLs) is resolved to its ARI and bound to the named parameter.
+    URLs that cannot be resolved are reported as errors alongside the results.
+    """
+    queryParams: CypherRequestParams
+  ): CypherQueryConnection
+  """
+  Reserved for internal tool-generated queries. Public callers must execute a
+  persisted query through `customQuery` instead.
+  """
+  cypherQuery(
+    """
+    Cursor for pagination. Use this to fetch results after a specific point.
+    Typically obtained from the endCursor of a previous query's PageInfo.
+    """
+    after: String,
+    """
+    Maximum number of results to return in this page. Used for pagination.
+    If not specified, a default limit will be applied by the server.
+    """
+    first: Int,
+    """
+    Parameters to be passed to the Cypher query as a JSON object containing key-value pairs.
+    Parameter keys correspond to placeholders in the query (without the $ prefix).
+    
+    Example: {"userName": "john.doe", "limit": 50}
+    - Supports all JSON data types: strings, numbers, booleans, arrays, objects
+    - Parameter names must match those used in the Cypher query
+    - Use parameters to prevent injection attacks and improve query reusability
+    """
+    params: CypherRequestParams,
+    """
+    The Cypher query string to execute. Use parameter placeholders (e.g., $paramName) for dynamic values.
+    Example: "MATCH (u:User) WHERE u.name = $userName RETURN u"
+    """
+    query: String!
+  ): CypherQueryConnection
+  "A simple echo operation that returns the input string. Useful for testing connectivity and basic functionality."
+  echo(myString: String): String
+  "Returns resources one hop below the specified Focus Area: its child Focus Areas, goals linked to it, and projects contributing to those goals. The `id` argument is the Focus Area's ARI. The `first` argument defaults to and may not exceed 25."
+  focusAreaChildren(after: String, first: Int, id: ID!): FocusAreaChildrenConnection
+  "Returns Jira work items in the specified Jira space, ordered by most recently updated. The `first` argument defaults to and may not exceed 25."
+  jiraSpaceWorkItems(after: String, first: Int, spaceAri: ID!): JiraSpaceWorkItemsConnection
+  "Returns comments on the specified Jira work item updated within the supplied ISO-8601 duration. The `since` argument defaults to `P30D`; `first` defaults to and may not exceed 25."
+  jiraWorkItemComments(after: String, first: Int, id: ID!, since: String! = "P30D"): JiraWorkItemCommentsConnection
+  "Returns development artifacts linked from the specified Jira work item: pull requests, commits, branches, builds, deployments and designs, plus the repositories of its pull requests and deployments. Each repository is returned once; match it to artifacts using their `containerId`. The `first` argument defaults to and may not exceed 25."
+  jiraWorkItemDevelopmentArtifacts(after: String, first: Int, id: ID!): JiraWorkItemDevelopmentArtifactsConnection
+  "Returns Atlassian goals linked to the specified Jira work item. The `first` argument defaults to and may not exceed 25."
+  jiraWorkItemGoals(after: String, first: Int, id: ID!): JiraWorkItemGoalsConnection
+  "Returns Jira work items related to the specified Jira work item through child, parent, blocks, blocked-by, or issue-link relationships, optionally filtered by relationship kind. The `first` argument defaults to and may not exceed 25."
+  jiraWorkItemHierarchy(after: String, first: Int, id: ID!, kinds: [JiraWorkItemHierarchyKind!]): JiraWorkItemHierarchyConnection
+  "Returns external deployments linked from the specified Jira work item. The `first` argument defaults to and may not exceed 25."
+  jiraWorkItemLinkedExternalDeployments(after: String, first: Int, id: ID!): JiraWorkItemLinkedExternalDeploymentsConnection
+  "Returns external designs linked from the specified Jira work item. The `first` argument may not exceed 25."
+  jiraWorkItemLinkedExternalDesigns(after: String, first: Int, id: ID!): JiraWorkItemLinkedExternalDesignsConnection
+  "Returns external pull requests linked from the specified Jira work item. The `first` argument defaults to and may not exceed 25."
+  jiraWorkItemLinkedExternalPullRequests(after: String, first: Int, id: ID!): JiraWorkItemLinkedExternalPullRequestsConnection
+  "Returns the Loom meeting containing the specified video, along with its invited attendees. The `first` argument defaults to and may not exceed 25."
+  loomVideoMeetingInvitees(after: String, first: Int, videoAri: ID!): LoomVideoMeetingInviteesConnection
+  """
+  Fetches one or more objects by their Atlassian Resource Identifiers (ARIs).
+  Returns hydrated object data for each valid ARI, using the same object types as cypherQuery results.
+  
+  Example usage:
+  ```
+  objects(ids: ["ari:cloud:jira:site-id:issue/123", "ari:cloud:confluence:site-id:page/456"]) {
+    id
+    data {
+      __typename
+      ... on JiraWorkItem { summary key }
+      ... on ConfluencePage { title }
+    }
+  }
+  ```
+  """
+  objects(
+    "A list of Atlassian Resource Identifiers (ARIs) to fetch."
+    ids: [ID!]!
+  ): [ObjectResult]!
+  "Returns Jira and Confluence spaces linked from the specified Atlassian team. The `first` argument defaults to and may not exceed 25."
+  spacesByAtlassianTeam(after: String, first: Int, teamAri: ID!): AtlassianTeamSpacesConnection
+}
+
+"A typed connection for resources recently viewed by an identity user."
+type RecentlyViewedConnection {
+  edges: [RecentlyViewedEdge]
+  pageInfo: PageInfo!
+}
+
+type RecentlyViewedEdge {
+  cursor: String!
+  node: RecentlyViewedResponse!
+}
+
+"A typed connection for Atlassian teams linked to a Jira or Confluence space."
+type SpaceAtlassianTeamsConnection {
+  edges: [SpaceAtlassianTeamsEdge]
+  pageInfo: PageInfo!
+}
+
+type SpaceAtlassianTeamsEdge {
+  cursor: String!
+  node: SpaceAtlassianTeamsResponse!
+}
+
+"""
+Name: Talent position
+ATI: ati:cloud:radar:position
+Description: A role in an organization used for headcount tracking and worker management.
+"""
+type TalentPosition implements Node {
+  "An internal UUID for the entity. This is not an ARI."
+  entityId: ID!
+  "The unique Atlassian Resource Identifier (ARI) for this position."
+  id: ID!
+  "The ARI of the manager position, if this position has a manager."
+  managerId: ID
+  "The role of this position - either an individual contributor or a manager."
+  role: TalentPositionRole
+  "The type of entity."
+  type: TalentEntityType!
+  "The ARI of the worker currently filling this position, if filled."
+  workerId: ID
+}
+
+"""
+Name: Talent worker
+ATI: ati:cloud:radar:worker
+Description: An individual that been, currently is, or previously employed/contracted by an organization to fill a specific role.
+"""
+type TalentWorker implements Node {
+  "The unique Atlassian Resource Identifier (ARI) for this worker."
+  id: ID!
+  "The preferred name of the worker."
+  preferredName: String
+  "The type of entity."
+  type: TalentEntityType!
+  "The Atlassian user associated with this worker."
+  user: User
+}
+
+"""
+Name: Third party user
+ATI: ati:cloud:identity:third-party-user
+Description: Represents a user from an external or third-party system integrated with the Teamwork Graph.
+These users originate from systems outside the core Atlassian product suite but are
+accessible and referenceable through the unified graph interface.
+"""
+type ThirdPartyUser implements Node & User {
+  "Email address associated with the Third Party User account. Used for notifications and account identification."
+  email: String
+  "Identifier in the third-party system."
+  externalId: ID
+  "Unique identifier for the third-party user. This ID is globally unique across the entire Teamwork Graph."
+  id: ID!
+  "Display name of the third-party user as provided by the external system."
+  name: String
+}
+
+"Icon keys specify which icon is displayed for a goal type."
+enum AtlassianGoalIconKey {
+  GOAL
+  KEY_RESULT
+  OBJECTIVE
+}
+
+"Represents the possible states for a goal type."
+enum AtlassianGoalTypeState {
+  DISABLED
+  ENABLED
+}
+
+"Represents the current status or state of an Atlassian project, indicating its progress and health."
+enum AtlassianProjectState {
+  "The project has been archived and is no longer active. Archived projects are preserved for historical reference but are not actively worked on."
+  ARCHIVED
+  "The project is facing significant challenges, blockers, or delays that put its success at risk. Requires attention and intervention."
+  AT_RISK
+  "The project has been permanently cancelled and will not be completed. Work has stopped and the project will not resume."
+  CANCELLED
+  "The project has been successfully completed and all objectives have been achieved. No further work is required."
+  DONE
+  "The project is experiencing delays, blockers, or other issues that have caused it to fall behind schedule or deviate from the planned course."
+  OFF_TRACK
+  "The project is progressing as planned with no significant blockers or risks. Work is proceeding according to schedule and expectations."
+  ON_TRACK
+  "The project has been temporarily paused or put on hold. Work has stopped but the project is expected to resume at a later time."
+  PAUSED
+  "The project has not yet started or is waiting for prerequisites, approvals, or resources before work can begin."
+  PENDING
+}
+
+"The user's relationship to Confluence or Jira content."
+enum AtlassianUserContentRole {
+  "The user created the content."
+  CREATED
+  "The user is mentioned in the content."
+  MENTIONED
+  "The user watches the content."
+  WATCHES
+}
+
+"The user's relationship to a goal or project."
+enum AtlassianUserGoalsAndProjectsRole {
+  "The user contributes to the project."
+  CONTRIBUTES
+  "The user favorited the goal or project."
+  FAVORITED
+  "The user owns the goal or project."
+  OWNS
+  "The user viewed the goal or project."
+  VIEWED
+}
+
+"The user's relationship to a pull request."
+enum AtlassianUserPullRequestRole {
+  "The user created the pull request."
+  CREATED
+  "The user reviewed the pull request."
+  REVIEWED
+}
+
+"The user's relationship to a Jira work item."
+enum AtlassianUserWorkItemRole {
+  "The work item is assigned to the user."
+  ASSIGNED
+  "The user created the work item."
+  CREATED
+  "The user reported the work item."
+  REPORTED
+  "The user updated the work item."
+  UPDATED
+  "The user viewed the work item."
+  VIEWED
+}
+
+"The types used to identify the intent of the link."
+enum CompassLinkType {
+  "Chat Channels for contacting the owners/support of the component"
+  CHAT_CHANNEL
+  "A link to the dashboard of the component."
+  DASHBOARD
+  "A link to the documentation of the component."
+  DOCUMENT
+  "A link to the on-call schedule of the component."
+  ON_CALL
+  "Other link for a Component."
+  OTHER_LINK
+  "A link to the Jira or third-party project of the component."
+  PROJECT
+  "A link to the source code repository of the component."
+  REPOSITORY
+}
+
+"The types used to identify the importance of the scorecard."
+enum CompassScorecardImportance {
+  "Recommended to the component's owner when they select a scorecard to apply to their component."
+  RECOMMENDED
+  "Automatically applied to all components of the specified type or types and cannot be removed."
+  REQUIRED
+  "Custom scorecard, focused on specific use cases within teams or departments."
+  USER_DEFINED
+}
+
+"Bounded authority category for Confluence content. The underlying numeric score is not exposed."
+enum ConfluenceAuthorityCategory {
+  HIGH
+  LOW
+  MEDIUM
+  VERY_HIGH
+}
+
+enum ConfluenceBodyRepresentation {
+  "Anonymous export view format"
+  ANONYMOUS_EXPORT_VIEW
+  "Atlas document format"
+  ATLAS_DOC_FORMAT
+  "Dynamic format"
+  DYNAMIC
+  "Editor format"
+  EDITOR
+  "Editor 2 format"
+  EDITOR2
+  "Export view format"
+  EXPORT_VIEW
+  "Storage format"
+  STORAGE
+  "Styled view format"
+  STYLED_VIEW
+  "View format"
+  VIEW
+  "Whiteboard document format"
+  WHITEBOARD_DOC_FORMAT
+}
+
+enum ConfluenceCommentStatus {
+  "The comment is current"
+  CURRENT
+  "The comment is a draft"
+  DRAFT
+}
+
+"""
+Publication and lifecycle status of Confluence content.
+Content moves through various states from creation to deletion, with each status
+indicating visibility, editability, and lifecycle management properties.
+
+**Status Workflow:**
+Content typically flows from DRAFT → CURRENT → potentially ARCHIVED or DELETED.
+Some statuses represent special states for content management and recovery.
+"""
+enum ConfluenceContentStatus {
+  """
+  Content has been archived for long-term storage.
+  Archived content is preserved but removed from normal navigation and search.
+  Can be restored to CURRENT status if needed.
+  """
+  ARCHIVED
+  """
+  Content is currently published and visible.
+  This is the normal state for live content that users can view and interact with.
+  """
+  CURRENT
+  """
+  Content has been permanently deleted.
+  Deleted content is typically not recoverable through normal user actions.
+  May be retained for audit or compliance purposes.
+  """
+  DELETED
+  """
+  Content is in draft state and not yet published.
+  Draft content is only visible to its author and authorized collaborators.
+  Can be published by changing status to CURRENT.
+  """
+  DRAFT
+  """
+  Content represents a historical version.
+  Historical versions preserve content evolution and enable version comparison.
+  Not directly visible but accessible through version history.
+  """
+  HISTORICAL
+  """
+  Content has been moved to trash but not permanently deleted.
+  Trashed content can typically be restored or permanently deleted.
+  Provides a safety net before permanent deletion.
+  """
+  TRASHED
+}
+
+enum ConfluenceContentType {
+  "The content is an attachment"
+  ATTACHMENT
+  "The content is a blog post"
+  BLOG_POST
+  "The content is a comment"
+  COMMENT
+  "The content is a database"
+  DATABASE
+  "The content is an embed"
+  EMBED
+  "The content is a folder"
+  FOLDER
+  "The content is a page"
+  PAGE
+  "The content is a whiteboard"
+  WHITEBOARD
+}
+
+"""
+Lifecycle status of a Confluence space.
+Spaces can be in active use or archived for long-term storage.
+"""
+enum ConfluenceSpaceStatus {
+  """
+  Space has been archived and is no longer actively used.
+  Archived spaces are preserved but hidden from normal navigation.
+  Content remains accessible but the space is marked as inactive.
+  """
+  ARCHIVED
+  """
+  Space is currently active and in normal use.
+  This is the default state for spaces that are actively being used for collaboration.
+  """
+  CURRENT
+}
+
+"""
+Classification of a Confluence space's ownership and scope.
+Determines the space's visibility, access patterns, and intended usage.
+"""
+enum ConfluenceSpaceType {
+  """
+  Shared team space accessible to multiple users.
+  Global spaces are used for team collaboration, documentation, and shared knowledge.
+  Access is typically controlled through space permissions.
+  """
+  GLOBAL
+  """
+  Personal space owned by an individual user.
+  Personal spaces provide private areas for individual work, notes, and drafts.
+  Typically visible only to the owner and explicitly granted users.
+  """
+  PERSONAL
+}
+
+"""
+Data classification of a field's value, mirroring the label declared by the upstream data source
+(Data Depot `DataClassificationLabels`).
+"""
+enum DataClassificationLabel {
+  "Personally identifiable information about a natural person. Access may be restricted per client."
+  PII
+  "Operational or system metadata (identifiers, timestamps, enums, user references by ID)."
+  SAFE
+  "Customer-originated content that is not personally identifying on its own."
+  UGC
+}
+
+"""
+Approval status of a reviewer for an external pull request.
+Represents the different states a reviewer can be in during the code review process.
+"""
+enum ExternalApprovalStatus {
+  """
+  The reviewer has approved the pull request.
+  Indicates the changes are acceptable and ready to be merged.
+  """
+  APPROVED
+  """
+  The reviewer has requested changes to the pull request.
+  Indicates the code needs modifications before it can be approved.
+  """
+  NEEDSWORK
+  """
+  The reviewer has not yet provided an approval decision.
+  This is the default state when a reviewer is first assigned.
+  """
+  UNAPPROVED
+}
+
+"RSVP Status of Attendees for ExternalCalendarEvent"
+enum ExternalAttendeeRsvpStatus {
+  "The attendee accepted"
+  ACCEPTED
+  "The attendee declined"
+  DECLINED
+  "The attendee has not responded"
+  NOT_RESPONDED
+  "Other response status"
+  OTHER
+  "The attendee tentatively accepted"
+  TENTATIVELY_ACCEPTED
+}
+
+"Status or state of a deployment in an external system."
+enum ExternalDeploymentState {
+  "Deployment was cancelled before completion."
+  CANCELLED
+  "Deployment failed."
+  FAILED
+  "Deployment is currently in progress."
+  IN_PROGRESS
+  "Deployment is pending and has not started yet."
+  PENDING
+  "Deployment was rolled back after being deployed."
+  ROLLED_BACK
+  "Deployment completed successfully."
+  SUCCESSFUL
+  "Deployment state is unknown or cannot be determined."
+  UNKNOWN
+}
+
+"Status of a design in an external design system."
+enum ExternalDesignStatus {
+  "No specific status assigned to the design."
+  NONE
+  "Design is complete and ready to be handed off to development."
+  READY_FOR_DEVELOPMENT
+  "Status is not recognized or cannot be determined."
+  UNKNOWN
+}
+
+"Type or classification of design artifacts in external design systems."
+enum ExternalDesignType {
+  "A design canvas or artboard containing design elements."
+  CANVAS
+  "A design file or document."
+  FILE
+  "A group or collection of design elements."
+  GROUP
+  "An individual node or component within a design."
+  NODE
+  "Other type of design artifact not covered by specific categories."
+  OTHER
+  "An interactive prototype demonstrating user flows and interactions."
+  PROTOTYPE
+}
+
+"Type or classification of deployment environments."
+enum ExternalEnvironmentType {
+  "Development environment for active development work."
+  DEVELOPMENT
+  "Production environment serving live users."
+  PRODUCTION
+  "Staging environment for pre-production testing."
+  STAGING
+  "Testing environment for quality assurance."
+  TESTING
+  "Environment type not mapped to standard types."
+  UNMAPPED
+}
+
+"Type or category of calendar events from external systems."
+enum ExternalEventType {
+  "The event is an appointment"
+  APPOINTMENT
+  "The event is a birthday"
+  BIRTHDAY
+  "The event is a default event"
+  DEFAULT
+  "The event is an event"
+  EVENT
+  "The event is focus time"
+  FOCUS_TIME
+  "The event is out of office"
+  OUT_OF_OFFICE
+  "The event is a reminder"
+  REMINDER
+  "The event is a task"
+  TASK
+  "The event is a working location"
+  WORKING_LOCATION
+}
+
+"Status of a pull request in an external version control system."
+enum ExternalPullRequestStatus {
+  "The pull request is declined"
+  DECLINED
+  "The pull request is a draft"
+  DRAFT
+  "The pull request is merged"
+  MERGED
+  "The pull request is open"
+  OPEN
+  "The pull request status is unknown"
+  UNKNOWN
+}
+
+"Subtype or classification of spaces in external systems."
+enum ExternalSpaceSubtype {
+  "Business space."
+  BUSINESS
+  "Drive space."
+  DRIVE
+  "Project space."
+  PROJECT
+  "Service desk space."
+  SERVICE_DESK
+  "Site space."
+  SITE
+  "Software space."
+  SOFTWARE
+  "General space."
+  SPACE
+}
+
+enum ExternalWorkItemSubtype {
+  "The work item is an approval"
+  APPROVAL
+  "The work item is a bug"
+  BUG
+  "The work item is a default task"
+  DEFAULT_TASK
+  "The work item is an epic"
+  EPIC
+  "The work item is an incident"
+  INCIDENT
+  "The work item is an issue"
+  ISSUE
+  "The work item is a milestone"
+  MILESTONE
+  "The work item is other"
+  OTHER
+  "The work item is a problem"
+  PROBLEM
+  "The work item is a question"
+  QUESTION
+  "The work item is a section"
+  SECTION
+  "The work item is a story"
+  STORY
+  "The work item is a task"
+  TASK
+  "The work item is a work item"
+  WORK_ITEM
+}
+
+enum GoalState {
+  "The goal is archived"
+  ARCHIVED
+  "The goal is at risk"
+  AT_RISK
+  "The goal is cancelled"
+  CANCELLED
+  "The goal is done"
+  DONE
+  "The goal is off track"
+  OFF_TRACK
+  "The goal is on track"
+  ON_TRACK
+  "The goal is paused"
+  PAUSED
+  "The goal is pending"
+  PENDING
+}
+
+"Represents the type of Jira board."
+enum JiraBoardType {
+  "Kanban board type."
+  KANBAN
+  "Scrum board type."
+  SCRUM
+}
+
+"Represents the state of a sprint."
+enum JiraSprintState {
+  "The sprint is in progress."
+  ACTIVE
+  "The sprint has been completed."
+  CLOSED
+  "The sprint hasn't been started yet."
+  FUTURE
+}
+
+"Represents the color category for Jira status categories."
+enum JiraStatusCategoryColor {
+  "Blue gray color."
+  BLUE_GRAY
+  "Brown color."
+  BROWN
+  "Green color."
+  GREEN
+  "Medium gray color."
+  MEDIUM_GRAY
+  "Warm red color."
+  WARM_RED
+  "Yellow color."
+  YELLOW
+}
+
+"Represents the status of a Jira version."
+enum JiraVersionStatus {
+  "The version has been archived."
+  ARCHIVED
+  "The version has been released."
+  RELEASED
+  "The version has not been released yet."
+  UNRELEASED
+}
+
+"The relationship from the specified Jira work item to a related Jira work item."
+enum JiraWorkItemHierarchyKind {
+  "The specified work item is blocked by the related work item."
+  BLOCKED_BY
+  "The specified work item blocks the related work item."
+  BLOCKS
+  "The related work item is a child of the specified work item."
+  CHILD
+  "The specified work item links to the related work item."
+  LINKED
+  "The related work item is the parent of the specified work item."
+  PARENT
+}
+
+"Source type for a Loom meeting."
+enum LoomMeetingSource {
+  "Meeting from Google Calendar integration."
+  GOOGLE_CALENDAR
+  "Meeting from Microsoft Outlook integration."
+  MICROSOFT_OUTLOOK
+  "Meeting from Zoom integration."
+  ZOOM
+}
+
+enum ProjectPhase {
+  "The project is done"
+  DONE
+  "The project is in progress"
+  IN_PROGRESS
+  "The project is paused"
+  PAUSED
+  "The project is pending"
+  PENDING
+}
+
+enum ProjectState {
+  "The project is archived"
+  ARCHIVED
+  "The project is at risk"
+  AT_RISK
+  "The project is cancelled"
+  CANCELLED
+  "The project is done"
+  DONE
+  "The project is off track"
+  OFF_TRACK
+  "The project is on track"
+  ON_TRACK
+  "The project is paused"
+  PAUSED
+  "The project is pending"
+  PENDING
+}
+
+"The type of entity in Talent"
+enum TalentEntityType {
+  FOCUS_AREA
+  FOCUS_AREA_TYPE
+  POSITION
+  PROPOSAL
+  PROPOSED_MOVEMENT
+  TEAM
+  VIEW
+  WORKER
+}
+
+"The role of a position."
+enum TalentPositionRole {
+  INDIVIDUAL_CONTRIBUTOR
+  MANAGER
+}
+
+"Whether the team type is a default type for a specific user group"
+enum TeamTypeDefaultFor {
+  "Default team type for admin managed teams"
+  ADMIN
+  "Default team type for user managed teams"
+  USER_MANAGED
+  "Default team type for verified teams"
+  VERIFIED
+}
+
+"Team Type Permissions"
+enum TeamTypeLevelPermission {
+  CREATE_TEAMS
+  DELETE_TEAMS
+  MANAGE_TEAMS
+}
+
+"The state of the team type"
+enum TeamTypeState {
+  ACTIVE
+  DELETE_IN_PROGRESS
+}
+
+enum UpdateType {
+  "The update was created by the system"
+  SYSTEM
+  "The update was created by a user"
+  USER
+}
+
+"A scalar representing parameters to be passed to Cypher queries."
+scalar CypherRequestParams
+
+"A slightly refined version of RFC-3339 compliant DateTime Scalar"
+scalar DateTime @specifiedBy(url : "https://scalars.graphql.org/andimarek/date-time")
+
+"A JSON scalar"
+scalar JSON
+
+"A 64-bit signed integer"
+scalar Long
+
+"""
+A URL scalar type that represents a valid URL string.
+Automatically validates that the value is a properly formatted URL.
+"""
+scalar URL
+
+input AggArgument {
+  name: String!
+  stringListValue: [String!]
+  stringValue: String
+  variable: String
+}
+
+input AggDirective {
+  args: [AggArgument!]
+  name: String!
+}
+
+input AggRootField {
+  args: [AggArgument!]
+  directives: [AggDirective!]
+  field: String!
+}
+
+"Internal mapping metadata used by TWG dynamic AGG query generation."
+input AggVariable {
+  name: String!
+  type: String!
+}

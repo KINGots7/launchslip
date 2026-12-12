@@ -51,6 +51,7 @@ flowchart LR
 | `src/lib/scoring.js` (gate) | Pure: `publishGate()` verdict, label and blockers |
 | `src/lib/wording.js` | Pure: the single `saferWording()` generator |
 | `src/lib/slip.js` | Pure: slip detection, alert/banner dedup, not-ready banner HTML |
+| `src/lib/pagePermission.js` | Pure: Confluence permission-check helpers and the editor-only guard (fail closed) |
 | `src/lib/jira.js`, `src/lib/confluence.js` | REST wrappers (`@forge/api`) |
 | `src/lib/engine.js` | Analysis, sign-off and the KVS snapshot/index |
 | `src/index.js` | Rovo actions, Jira trigger, UI resolver |
@@ -61,10 +62,10 @@ flowchart LR
 ### Install
 
 1. Open the app's installation link: **https://developer.atlassian.com/console/install/5801b456-a1b5-4f75-a3be-8b3ea43defdd?signature=AYABeK9kGa1r1jwkrKzfsb8aAc8AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBrbBgx5NKQsN1SlGhxfTJEQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDKfqmDoAMtHZE6BLVQIBEIA7U2WPihtj%2BcQGbJh6OwbRwYltLF1K7XsvnhwvJDm%2Fc%2FNu879cDlqvv6CjoR1tC3KhayBrDvQBSRRYxLgAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgEY3zIvcgOY8htWsJHFKAyMAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMJT%2BjH2Y9Yi%2BKUMCSAgEQgDu3ZtcxLN3We6Mr%2FwVmbRAXuqJGVR2mTw0cZP3uqZ0eElUgus%2B5axrjTo71cxF6DDUuFP7VpHOd3i3%2FkwAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAVhLpY2eZmrpqRhf337PchIAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAx0SVfF4SdxLZzcLZMCARCAO35QFRgw1FZ%2FnVdIH0VMshs9lI8sEp4sNXrurpDHWjRddqWHQSiWOshCTHPSICkZ55s%2B0NPKfpIOAJA1AgAAAAAMAAAQAAAAAAAAAAAAAAAAAJtAZRXs1R2neH25dEMsaYz%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKyWqVlFwGqLhynhfznzzzlIZL1m2eQ3gpkgJFrKYMf%2Fr86uhHS1DiLqJMfVK4pdvZlDSNx1YEIJBIEfT7q8xK30Y0%3D&product=confluence&product=jira**
-2. Install into **Confluence first** (required).
-3. From the same install screen (or later from **Settings > Apps > Manage apps** in Jira), connect **Jira** on the same site.
+2. Pick your site and install into **Confluence** (required).
+3. Connect **Jira** to that **same installation**, either from the same install screen or later from **Settings > Apps > Manage apps** in Jira. This is not a second install: Jira joins the Confluence installation, and that is what turns on slip alerts.
 
-It is **one shared installation**: one app, one Rovo agent and shared storage across Confluence and Jira.
+It is **one shared installation**: one app, one installation ID, one Rovo agent and shared storage across Confluence and Jira.
 
 ### 1. Create the demo Jira tickets
 
@@ -137,12 +138,14 @@ Requirements: Node 20+, the [Forge CLI](https://developer.atlassian.com/platform
 ```bash
 npm install
 forge deploy -e development
-# Install into BOTH products on the same site
-forge install --product confluence --site your-site.atlassian.net -e development
-forge install --product jira       --site your-site.atlassian.net -e development
+# One shared installation: install into Confluence first (required)...
+forge install -p confluence --site your-site.atlassian.net -e development
+# ...then connect Jira on the SAME site. Jira joins the existing installation
+# (same installation ID); it does not create a second one.
+forge install -p jira --site your-site.atlassian.net -e development
 ```
 
-Then in Confluence open **Rovo Chat → Browse agents → Launchslip**.
+Run `forge install list` to check: Confluence and Jira should show the **same installation ID**. Then in Confluence open **Rovo Chat → Browse agents → Launchslip**. There is a single Launchslip agent for the whole installation.
 
 ### Seed demo data
 
@@ -213,9 +216,37 @@ A page is **ready to publish** only when every claim has shipped. Anything else 
 
 **Alert dedup:** Jira can deliver the same issue-updated event more than once. Before posting, the trigger checks a KVS marker (`alerted-<issue>-<page>-<from>-<to>`) and skips any alert identical to one posted in the last 2 minutes. It logs `LAUNCHSLIP_DEDUP_SKIP` when it does.
 
+## Teamwork Graph
+
+For every **at-risk** or **cut** claim that has a matched ticket, Launchslip asks Atlassian's [Teamwork Graph](https://developer.atlassian.com/platform/teamwork-graph/call-the-teamwork-graph-api/) who owns the work and what it is waiting on. The byline shows two compact lines under the ticket, and the Rovo `check-page` result adds a short `teamworkGraph` line per claim (for example `Owner: Ana Lopez · Team: Payments · blocked by API-9 (In Progress)`), so the agent can tell the writer whom to ask.
+
+**What is queried** (`src/lib/teamworkGraph.js`). Only [curated queries](https://developer.atlassian.com/platform/teamwork-graph/curated-queries/) and direct object lookup are used. There is no raw Cypher and no query registration.
+
+| Data | Query |
+| --- | --- |
+| Related work | `jiraWorkItemHierarchy(id: <work item ARI>, kinds: [...])`. The query asks for each of `BLOCKED_BY`, `PARENT` and `LINKED` under its own alias, so each related ticket is labelled *blocked by*, *parent* or *linked*. Up to 10 tickets, each with key, summary and status. |
+| Owner | `objects(ids: [<work item ARI>])` → the `JiraWorkItem`'s `assignee { name }`, falling back to `reporter { name }`. This is sent in the same request as the related work. |
+| Teams | `atlassianTeamsBySpace(spaceAri: <Jira project ARI>, first: 3)` → team `displayName`s. One request per distinct project. |
+
+ARIs are built from the site's `cloudId` (from the resolver or Rovo action context) and the numeric ids Jira returns: `ari:cloud:jira:<cloudId>:issue/<issueId>` and `ari:cloud:jira:<cloudId>:project/<projectId>`. Both documents are validated against the site's Teamwork Graph schema in `tests/teamworkGraph.test.mjs` (`tests/fixtures/twg-schema.graphql`).
+
+**Always as the user.** Calls use `api.asUser().requestTeamworkGraph(query, variables)`. Teamwork Graph cannot be called as the app, and this code never uses `asApp()` for it. Results are permission-filtered by Teamwork Graph for the viewing user, so nothing they cannot already see is shown.
+
+**Scopes.** These scopes are read-only, one per object type the queries touch. A site admin must grant them when installing or upgrading (`forge install --upgrade`):
+
+- `read:graph:issue:jira` (work items)
+- `read:graph:issue-status:jira` (status of related work)
+- `read:graph:user:atlassian` (assignee and reporter)
+- `read:graph:project:jira` (the Jira project/space passed to `atlassianTeamsBySpace`)
+- `read:graph:team:atlassian` (teams)
+
+A missing scope does not raise an error. Teamwork Graph silently leaves out those rows, so the matching line simply does not appear.
+
+**Fail soft.** Graph lookups run only in the byline `analyse` resolver and the Rovo `check-page` action. They never run in sign-off, the publish gate or the Jira trigger. They are limited to 8 claims per analysis (cut first), run in parallel and share one ~4 s budget. Any problem leaves that claim with `graph: null` and the UI hides the lines. That covers: no user context, missing consent or scopes, HTTP or GraphQL errors, invalid JSON, a timeout, or Teamwork Graph being unavailable on the site (it is in Forge *Preview*). If GraphQL returns partial `data` together with `errors`, the fields that did resolve are kept. Readiness and the publish gate never use graph data. Each request logs one line, `LAUNCHSLIP_TWG <related|teams> ok|error <httpStatus> <code>`, with only a short error code. Logs never contain ticket content, names, ARIs or tokens.
+
 ## One shared installation (Confluence + Jira)
 
-The manifest declares `app.compatibility` with Confluence **required** and Jira **optional**. Confluence and Jira therefore share **one** installation: one install ID, one Launchslip agent in Rovo, and one shared storage (KVS). Add Jira to that installation so the `avi:jira:updated:issue` slip trigger runs. Sign-off is still mirrored to the `launchslip-signoff` issue property, so older separate installations keep working too.
+The manifest declares `app.compatibility` with Confluence **required** and Jira **optional**. Confluence and Jira therefore share **one** installation: one install ID, one Launchslip agent in Rovo, and one shared storage (KVS). Connect Jira to that installation (see [Install](#install) or [Setup](#setup)) so the `avi:jira:updated:issue` slip trigger runs. Sign-off is also mirrored to the `launchslip-signoff` Jira issue property, which the slip trigger reads first to find the signed-off pages that quote an issue.
 
 ## Verified end to end
 
@@ -231,12 +262,13 @@ Tested on a Forge demo site:
 npm test
 ```
 
-The tests use `node:test` and cover claim extraction, the Jira project-level permission filter (fail closed), confidence, classification, readiness weights, the publish gate, slip detection (a harmless move raises no alert, Won't Do does), alert/banner dedup, the not-ready banner HTML and safer wording (many sentence shapes, at risk and cut). They have no Forge dependencies.
+The tests use `node:test` and cover claim extraction, the Jira project-level permission filter (fail closed), confidence, classification, readiness weights, the publish gate, slip detection (a harmless move raises no alert, Won't Do does), alert/banner dedup, the not-ready banner HTML, safer wording (many sentence shapes, at risk and cut) the Confluence page permission checks (editor-only mutations, fail closed) and the Teamwork Graph helpers (ARIs, schema-validated queries, parsers, fail-soft executor with a mocked `requestTeamworkGraph`). They need no Forge runtime: outside Forge every permission check fails closed, which the editor-guard tests rely on.
 
 ## Security model
 
 Launchslip only shows a person the Jira tickets they are allowed to browse.
 
+- **Only page editors change things:** signing off, **Not a claim**, its **Undo** and **Link ticket** require permission to **edit** the page (Confluence `POST /wiki/rest/api/content/{id}/permission/check` with operation `update`, called as the app for the requesting user). The check runs inside the engine functions before anything is written, so it covers the byline and the Rovo sign-off action alike, including the Jira issue property mirror and the "Not ready to publish" comment. It fails closed (no `accountId`, non-2xx, malformed response or error means no). Read-only viewers can still see the analysis and the publish gate; the byline hides the edit controls for them.
 - **Who is asking:** every user-facing entry point (all Rovo actions and the byline resolver) works out the caller's `accountId` and passes it down as a `viewer`. If the Rovo actions can't identify the caller, they fail closed with an error.
 - **Jira lookups are asUser first:** ticket search, the recent-issues fallback and fetching an issue by key are tried with `api.asUser()` first, so Jira applies the user's own permissions.
 - **Permission-checked fallback:** if `asUser` is unavailable (it throws, for example because there is no user context or consent is needed, or Jira returns 401/403), Launchslip fetches as the app. It then keeps only the issues in projects the viewer may browse. Each distinct project (the part of the issue key before `-`) is checked once per request with `GET /rest/api/3/user/viewissue/search?projectKey=<KEY>&accountId=<viewer>&maxResults=1`, called as the app. The viewer is allowed if the returned list contains their `accountId`. This needs only the "Browse users and groups" permission and the `read:jira-user` scope. (`POST /rest/api/3/permissions/check` isn't used because it needs "Administer Jira" to check other users, so apps get 403.)
@@ -244,6 +276,7 @@ Launchslip only shows a person the Jira tickets they are allowed to browse.
 - **Fail closed:** with no `accountId`, no tickets are returned. If a project check fails (non-2xx, error or malformed response), that project's tickets are dropped. Claims whose tickets are hidden are simply unmatched (at risk), and nothing hints that hidden tickets exist.
 - **asApp is used only for:** the `avi:jira:updated:issue` trigger (issue fetch and slip comments, with no user involved), the `launchslip-signoff` issue property reads and writes, and the per-project browse check itself. Confluence pages are read as the app, but only after Confluence's content permission check confirms the user can view the page. The byline only runs on pages the user is already viewing.
 - Logs show which path was used (`LAUNCHSLIP_JIRA_AUTH path=asUser|checked|denied`). They never include ticket content or secrets.
+- **Teamwork Graph is asUser only:** owner, team and related-work lookups use `api.asUser().requestTeamworkGraph`, which Teamwork Graph permission-filters for the viewer. There is no asApp path (see [Teamwork Graph](#teamwork-graph)).
 - The app requests only the scopes it needs. Data is stored in Forge KVS inside the app's own storage.
 
 ## Codegeist 2026
